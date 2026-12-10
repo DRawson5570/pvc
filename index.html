@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PVC: Paged Virtual Context for llama.cpp</title>
+<meta name="description" content="PVC keeps a chat session's attention state on disk: every turn saved by itself, a page far larger than the live window, picked up again after a restart. A patch series for llama.cpp, MIT licensed.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <span>PVC is a patch series for llama.cpp &middot; MIT licensed</span>
+  <a href="https://github.com/DRawson5570/pvc">github.com/DRawson5570/pvc</a>
+</div>
+
+<header class="site-header">
+  <a class="logo" href="#top" aria-label="PVC home">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="#2dd4bf" stroke-width="2"/>
+      <path d="M7 8h10M7 12h10M7 16h6" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span>PVC</span>
+  </a>
+  <nav class="mainnav" aria-label="Primary">
+    <a href="#how">What it does</a>
+    <a href="#features">Features</a>
+    <a href="#get-started">Get started</a>
+    <a href="#limits">Honest limits</a>
+  </nav>
+  <a class="btn btn-solid btn-small" href="https://github.com/DRawson5570/pvc">GitHub</a>
+</header>
+
+<main id="top">
+
+  <!-- ============ HERO: first screen ============ -->
+  <section class="hero">
+    <div class="hero-copy">
+      <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
+      <p class="sub">Every turn saved to disk by itself, a memory far larger than the live
+      window, picked up again after a restart.</p>
+      <div class="btns">
+        <a class="btn btn-solid" href="https://github.com/DRawson5570/pvc">GitHub</a>
+        <a class="btn btn-outline" href="#get-started">Get started</a>
+      </div>
+      <p class="hero-note">A page store beside the KV cache, from a patch series that also
+      carries CUDA decode work for older NVIDIA GPUs (Tesla M40) and runs CPU-only.</p>
+    </div>
+
+    <aside class="bench" aria-label="Measured decode speed">
+      <p class="bench-kicker">Measured</p>
+      <h2>Decode at 200,000 tokens</h2>
+      <div class="bench-group">
+        <p class="bench-label">Official ggml-org Q4_K_M &middot; RTX 3080 &middot; 200,000 tokens</p>
+        <div class="bar-row">
+          <span class="bar-name">plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:76.5%"></div></div>
+          <span class="bar-val">10.25 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">with PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">13.39 tokens/s</span>
+        </div>
+        <p class="bench-note">The host was shared with other work, and the 200k plain phase
+        ran under heavier load, so part of that gap may be load.
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">receipt</a></p>
+      </div>
+      <div class="bench-group">
+        <p class="bench-label">Development build &middot; Q4_K_M GGUF whose metadata names
+        Qwen4-35B-A3B &middot; three Tesla M40 24 GB &middot; 200,000 tokens</p>
+        <div class="bar-row">
+          <span class="bar-name">plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:31.8%"></div></div>
+          <span class="bar-val">6.21 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">with PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">19.51 tokens/s</span>
+        </div>
+        <p class="bench-note">Everything on the GPUs, <code>-ub 128</code>.
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a></p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ HOW: page + live window ============ -->
+  <section class="section" id="how">
+    <h2 class="big">A page beside the KV cache.</h2>
+    <p class="lead">A normal llama.cpp server keeps a conversation's attention state in
+    memory. PVC adds a page store beside it: the page holds the long history on disk, the
+    live window stays small, and the model attends to both together.</p>
+
+    <div class="diagram" role="img" aria-label="Diagram: new text lands in the small live window; at the end of a turn the session's cells are folded into the page and saved to a file; after a restart the page is loaded and the matching cells reused.">
+      <div class="d-box d-window">
+        <span class="d-tag d-tag-window">LIVE WINDOW (&minus;c)</span>
+        <span class="d-text">a few thousand cells that fit in memory; new text lands here</span>
+      </div>
+      <div class="d-arrows">
+        <span class="d-arrow">&darr;&nbsp; end of turn: fold the session's cells into the page</span>
+        <span class="d-arrow">&uarr;&nbsp; after a restart: load the page, reuse the matching cells</span>
+      </div>
+      <div class="d-box d-page">
+        <span class="d-tag d-tag-page">PAGE</span>
+        <span class="d-text">the long history, held on disk in GPU memory or, much slower, in host memory</span>
+      </div>
+      <p class="d-foot">Saved every turn to a file named after the session &mdash; kill the
+      server, load the file, carry on: the conversation is picked up again.</p>
+    </div>
+  </section>
+
+  <!-- ============ FEATURES ============ -->
+  <section class="section" id="features">
+    <h2 class="big">Saved every turn. Bigger than the window. Gone when you turn it off.</h2>
+    <p class="lead">Six things the page store does for a chat server.</p>
+
+    <div class="cards">
+      <article class="card">
+        <span class="tag tag-teal">Saved every turn, no save calls</span>
+        <p>At the end of a turn the server copies the session's cells into the page and
+        writes it to a file named after the session. Clients send a
+        <code>session_id</code>; they make no save or restore calls.</p>
+      </article>
+
+      <article class="card">
+        <span class="tag tag-sky">The page can be larger than the live window</span>
+        <p>The page does not have to fit in the live cache. The live window
+        (<code>-c</code>) can stay a few thousand cells while the page holds the long
+        history, in GPU memory or, much slower, in host memory.</p>
+      </article>
+
+      <article class="card">
+        <span class="tag tag-violet">Restart and pick up where you left off</span>
+        <p>On the next turn, even after a restart, the server loads the page and matches
+        the resent conversation against the page's token record. In the README example the
+        page holds <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/official-model/README.md">68 cells and 32 of the 97 prompt tokens are reused</a>.</p>
+      </article>
+
+      <article class="card">
+        <span class="tag tag-amber">Context that does not rot</span>
+        <p>Old tokens stay exactly as written: the server reuses the matching cells and
+        processes again only the newest part of the conversation. The model attends to the
+        page and the live cache together.</p>
+      </article>
+
+      <article class="card">
+        <span class="tag tag-green">PVC off behaves exactly like upstream</span>
+        <p>Without <code>LLAMA_PVC_DIR</code> PVC is off and the server behaves like
+        upstream llama.cpp for every model upstream can load &mdash;
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/pvc_off_equivalence/README.md">identical text and log-probabilities in the receipts</a>.</p>
+      </article>
+
+      <article class="card">
+        <span class="tag tag-rose">Old GPUs and CPU</span>
+        <p>Tested on a Tesla M40 (sm_52) and an RTX 3080 (sm_86), and a
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/cpu/README.md">CPU-only build passed the restart example</a>.
+        On CPU-only builds set <code>LLAMA_PVC_PREALLOC_CELLS</code>.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ AGENT STORY ============ -->
+  <section class="section" id="story">
+    <h2 class="big">One session, 525,700 tokens deep.</h2>
+    <p class="lead">A Qwen4-35B-A3B agent worked a whole build on three Tesla M40 24 GB cards
+    through PVC. These facts are from the session's own records; the walkthrough will show
+    them.</p>
+    <ul class="limits story">
+      <li><strong>One agent, three M40s.</strong> The agent built a training-data generator,
+      its checker, its tests and its report &mdash; about a thousand lines of code across the
+      three programs.</li>
+      <li><strong>It kept going.</strong> The session began at 05:55; the first build took
+      about 3.5 hours, and at the end the context stood at 525,700 tokens with the agent
+      still writing at 16.8 tok/s (its final tracked segment ran 2h 43m).</li>
+      <li><strong>The gates passed.</strong> At the final fix round the checker passed 400/400
+      train and 40/40 held documents, and the tests passed 18/18.</li>
+      <li>The session files are not in the public repo:
+      <a href="#" class="video-link">Video walkthrough: coming soon</a>.</li>
+    </ul>
+  </section>
+
+  <!-- ============ GET STARTED ============ -->
+  <section class="section" id="get-started">
+    <h2 class="big">Get started</h2>
+    <p class="lead">You need Git, CMake 3.24 or newer, a C++17 compiler, Python 3 for the
+    example scripts and, for NVIDIA GPUs, the CUDA toolkit. From the repository directory:</p>
+
+    <div class="codeblock">
+      <div class="codebar"><span>build</span><button class="copy-btn" type="button">Copy</button></div>
+      <pre><code>bash tools/materialize.sh src/llama.cpp
+cmake -S src/llama.cpp -B build -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build build --parallel 8 --target llama-server</code></pre>
+    </div>
+
+    <div class="codeblock">
+      <div class="codebar"><span>run: restart and recall</span><button class="copy-btn" type="button">Copy</button></div>
+      <pre><code>install -d -m 700 "$PWD/pvc-store"
+LLAMA_PVC_DIR="$PWD/pvc-store" LLAMA_PVC_PREALLOC_CELLS=16384 ./build/bin/llama-server \
+  -m /path/to/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf -c 4096 -np 1 \
+  --host 127.0.0.1 --port 8080</code></pre>
+    </div>
+
+    <p class="step-note">Wait until the server log shows <code>PVC saved: ... cells</code>,
+    then stop the server (Ctrl-C) and start it again with the same command. Then:</p>
+
+    <div class="codeblock">
+      <div class="codebar"><span>the example</span><button class="copy-btn" type="button">Copy</button></div>
+      <pre><code>python3 tools/session_example.py remember
+python3 tools/session_example.py recall</code></pre>
+    </div>
+  </section>
+
+  <!-- ============ HONEST LIMITS ============ -->
+  <section class="section" id="limits">
+    <h2 class="big">Honest limits</h2>
+    <p class="lead">From <a href="https://github.com/DRawson5570/pvc/blob/main/LIMITATIONS.md">LIMITATIONS.md</a>:</p>
+    <ul class="limits">
+      <li><strong>llama.cpp's slot restore is faster on restart</strong> when the next
+      request extends the saved conversation: 0.6&ndash;0.7&nbsp;s on the RTX 3080 versus
+      6.2&ndash;16&nbsp;s for the page reload
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a>).</li>
+      <li><strong>A warm turn is slower on default settings</strong>: with the window
+      re-read it took 23.0&nbsp;s with PVC against 2.1&nbsp;s plain at 100,000 tokens
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">receipt</a>).
+      With <code>LLAMA_PVC_GEN_MANIFEST=1</code> the window is reused and the warm turn is
+      close to plain llama.cpp: 6.3&nbsp;s with PVC against 5.9&nbsp;s plain at 200,000
+      tokens on three Tesla M40s
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a>).</li>
+      <li><strong>Keep one slot</strong>: one parallel slot (<code>-np 1</code>) is the
+      supported setting.</li>
+      <li><strong>Pages are large</strong>: the 68-cell page is
+      <a href="https://github.com/DRawson5570/pvc/blob/main/LIMITATIONS.md">67.7&nbsp;MB plus
+      a 66&nbsp;MB recurrent-state file</a>; a 100,000-token page is about 2.2&nbsp;GiB.</li>
+    </ul>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="foot-col">
+    <h3>License</h3>
+    <p>MIT, like llama.cpp.
+    <a href="https://github.com/DRawson5570/pvc/blob/main/LICENSE">LICENSE</a></p>
+  </div>
+  <div class="foot-col">
+    <h3>Credits</h3>
+    <p>llama.cpp and ggml (The ggml authors, MIT). Astra wrote the three Tesla M40 decode
+    kernels in patches 0009&ndash;0011. Douglas Rawson wrote the rest of the series. Parts of
+    the series and its documentation were written with Claude (Anthropic).
+    <a href="https://github.com/DRawson5570/pvc/blob/main/CREDITS.md">CREDITS.md</a></p>
+  </div>
+  <div class="foot-col">
+    <h3>Video</h3>
+    <p><a href="#" class="video-link">Video walkthrough: coming soon</a></p>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.copy-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var code = btn.closest('.codeblock').querySelector('code').innerText;
+    function done() {
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    }
+    function fallback() {
+      var t = document.createElement('textarea');
+      t.value = code;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(t);
+      done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, fallback);
+    } else {
+      fallback();
+    }
+  });
+});
+</script>
+
+</body>
+</html>
