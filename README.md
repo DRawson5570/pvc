@@ -3,6 +3,8 @@
 PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
 It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
 
+▶ **Video:** [PVC in 2 minutes 51 seconds](https://www.youtube.com/watch?v=Y7fLwZ-KSYo), what it does and how to try it.
+
 ## Highlights
 
 - **Context that doesn't rot.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
