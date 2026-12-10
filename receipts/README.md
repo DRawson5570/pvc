@@ -21,6 +21,7 @@ otherwise unchanged.
 | `op-identity/` | Op-level byte identity for patches 0009-0017 and the measured `GGML_CUDA_MMVDQ` difference (Tesla M40) |
 | `docker/` | Docker build from the `Dockerfile` |
 | `dev-build/` | Long-context measurements (50k-300k tokens) made with the development build of the engine, quoted in LIMITATIONS |
+| `restore-checks/` | One 588,646-token agent session on the development build: 60 of 60 page restores verified with zero differing values; how the server handled re-split tokens and interrupted turns |
 | `comments/` | Proof that the comment rewrite changed only comments |
 | `m40-v3/`, `m40-v4/`, `argsort/` | Op-level timings and the argsort test, recorded during development with the same kernel code (`SOURCES.tsv` lists their origin and sha256) |
 | `gitleaks/` | Secret scan and the project's own public-release rules over the tree, the history and the patches |
