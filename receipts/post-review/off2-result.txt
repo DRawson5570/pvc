@@ -1,0 +1,4 @@
+off2-up-npauto.json vs off2-rel-npauto.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1}
+off2-up-np1.json vs off2-rel-np1.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 0, "kv_unified = 'false'": 1, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 0, "kv_unified = 'false'": 1, 'n_slots = ': 1}

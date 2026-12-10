@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 11:02:40 -0500
+Subject: [PATCH 18/18] PVC: keep session files inside LLAMA_PVC_DIR
+
+The server used the request's session_id as a file name and the
+/pvc/save and /pvc/load endpoints took any path from the request body, so
+a client could read or write files outside the page store. Accept only
+plain names (letters, digits, '.', '_', '-', at most 128 characters, no
+leading '.'). /pvc/save and /pvc/load now take a "name" inside
+LLAMA_PVC_DIR.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/server/server-context.cpp | 13 ++++++++++
+ tools/server/server.cpp         | 44 ++++++++++++++++++++++++---------
+ 2 files changed, 46 insertions(+), 11 deletions(-)
+
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index a7b7cf3..3d14817 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,3 +1,4 @@
++#include <cctype>
+ #include "server-context.h"
+ #include "server-chat.h"
+ #include "server-common.h"
+@@ -7147,6 +7148,18 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+             // read: they are ignored like any other unknown request field.
+             if (server_pvc_enabled()) {
+                 std::string session_id = json_value(data, "session_id", std::string());
++                // A session id becomes a file name in LLAMA_PVC_DIR. Refuse anything
++                // that could name a file outside it: only letters, digits, '.', '_'
++                // and '-', at most 128 characters, and no leading '.'.
++                if (!session_id.empty()) {
++                    bool ok = session_id.size() <= 128 && session_id[0] != '.';
++                    for (unsigned char c : session_id) {
++                        ok = ok && (std::isalnum(c) || c == '.' || c == '_' || c == '-');
++                    }
++                    if (!ok) {
++                        throw std::invalid_argument("session_id may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')");
++                    }
++                }
+                 if (!session_id.empty()) {
+                     task.params.pvc_file = std::string(server_pvc_dir()) + "/" + session_id + ".pvc";
+                 }
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index b96dc57..5ec5eaa 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -1,3 +1,4 @@
++#include <cctype>
+ #include "server-context.h"
+ #include "server-http.h"
+ #include "server-models.h"
+@@ -385,21 +386,42 @@ int llama_server(common_params & params, int argc, char ** argv) {
+             {"pvc_offset", pvc_int(body, "pvc_offset", false)},
+         });
+     };
+-    // /pvc/save and /pvc/load take a file path.
+-    auto pvc_path = [](const json & body) -> std::string {
+-        if (!body.contains("path")) {
+-            return "/tmp/pvc_session.pvc";
++    // /pvc/save and /pvc/load take a file name inside LLAMA_PVC_DIR, never a path.
++    // A name that ends like a session's own side files is refused: saving under it
++    // would overwrite that file inside the store.
++    auto pvc_endpoint_path = [](const json & body) -> std::string {
++        const char * dir = server_pvc_dir();
++        if (!dir) {
++            throw std::invalid_argument("set LLAMA_PVC_DIR to use /pvc/save and /pvc/load");
++        }
++        const std::string name = body.contains("name") && body.at("name").is_string() ? body.at("name").get<std::string>() : std::string();
++        bool ok = !name.empty() && name.size() <= 128 && name[0] != '.';
++        for (unsigned char c : name) {
++            ok = ok && (std::isalnum(c) || c == '.' || c == '_' || c == '-');
++        }
++        if (!ok) {
++            throw std::invalid_argument("name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')");
++        }
++        auto ends_with = [&](const char * suffix) {
++            const size_t n = strlen(suffix);
++            return name.size() >= n && name.compare(name.size() - n, n, suffix) == 0;
++        };
++        // .tok sidecars and .tmp files, and the delta files <page>.d1 ... <page>.d64
++        size_t d = name.size();
++        while (d > 0 && std::isdigit((unsigned char) name[d - 1])) {
++            d--;
+         }
+-        if (!body.at("path").is_string()) {
+-            throw std::invalid_argument("argument 'path' must be a string");
++        const bool delta = d < name.size() && d >= 2 && name[d - 1] == 'd' && name[d - 2] == '.';
++        if (ends_with(".tok") || ends_with(".tmp") || delta) {
++            throw std::invalid_argument("name must not end in .tok, .tmp or .d<number> (those are a session's side files)");
+         }
+-        return body.at("path").get<std::string>();
++        return std::string(dir) + "/" + name;
+     };
+-    auto pvc_save_handler = [pvc_run, pvc_body, pvc_path](const server_http_req & req) -> server_http_res_ptr {
+-        return pvc_run(req, "save", {{"path", pvc_path(pvc_body(req))}});
++    auto pvc_save_handler = [pvc_run, pvc_body, pvc_endpoint_path](const server_http_req & req) -> server_http_res_ptr {
++        return pvc_run(req, "save", {{"path", pvc_endpoint_path(pvc_body(req))}});
+     };
+-    auto pvc_load_handler = [pvc_run, pvc_body, pvc_path](const server_http_req & req) -> server_http_res_ptr {
+-        return pvc_run(req, "load", {{"path", pvc_path(pvc_body(req))}});
++    auto pvc_load_handler = [pvc_run, pvc_body, pvc_endpoint_path](const server_http_req & req) -> server_http_res_ptr {
++        return pvc_run(req, "load", {{"path", pvc_endpoint_path(pvc_body(req))}});
+     };
+     // The /pvc/* routes exist only with PVC on; without LLAMA_PVC_DIR they answer
+     // 404 like any other unknown route.

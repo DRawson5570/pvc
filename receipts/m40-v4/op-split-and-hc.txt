@@ -1,0 +1,62 @@
+apps now: 69688, /usr/local/bin/ollama;
+# GGML_CUDA_FUSE_HC=0 GGML_CUDA_FUSE_GATES=0 hc_exact whole=0
+hc T=1 whole=0 nodes=135 residual=12da5fadffa8808d head=0c9886d6e7a1bb48 rerun=ok nan=0 us/graph=862.0
+hc T=3 whole=0 nodes=135 residual=be71576265697463 head=e1d32a42778ebbf7 rerun=ok nan=0 us/graph=1450.2
+# GGML_CUDA_FUSE_HC=0 GGML_CUDA_FUSE_GATES=0 hc_exact whole=1
+hc T=1 whole=1 nodes=139 residual=12da5fadffa8808d head=0c9886d6e7a1bb48 rerun=ok nan=0 us/graph=829.1
+hc T=3 whole=1 nodes=143 residual=be71576265697463 head=e1d32a42778ebbf7 rerun=ok nan=0 us/graph=1449.4
+# GGML_CUDA_FUSE_HC=0 GGML_CUDA_FUSE_GATES=0 gdn_exact
+gdn/shexp split=0 T=1 nodes=19 hash=513fdccfd8baca98 rerun=ok nan=0
+gdn/shexp split=0 T=3 nodes=19 hash=81bb3d7e33fbb933 rerun=ok nan=0
+gdn/shexp split=1 T=1 nodes=18 hash=b35ccbab63d30a31 rerun=ok nan=0
+# GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1 hc_exact whole=0
+hc T=1 whole=0 nodes=135 residual=12da5fadffa8808d head=0c9886d6e7a1bb48 rerun=ok nan=0 us/graph=691.4
+hc T=3 whole=0 nodes=135 residual=be71576265697463 head=e1d32a42778ebbf7 rerun=ok nan=0 us/graph=1295.3
+# GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1 hc_exact whole=1
+hc T=1 whole=1 nodes=139 residual=12da5fadffa8808d head=0c9886d6e7a1bb48 rerun=ok nan=0 us/graph=657.6
+hc T=3 whole=1 nodes=143 residual=be71576265697463 head=e1d32a42778ebbf7 rerun=ok nan=0 us/graph=1297.8
+# GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1 gdn_exact
+gdn/shexp split=0 T=1 nodes=19 hash=513fdccfd8baca98 rerun=ok nan=0
+gdn/shexp split=0 T=3 nodes=19 hash=81bb3d7e33fbb933 rerun=ok nan=0
+gdn/shexp split=1 T=1 nodes=18 hash=b35ccbab63d30a31 rerun=ok nan=0
+# GGML_CUDA_FUSE_GATES=1 alone gdn_exact
+gdn/shexp split=0 T=1 nodes=19 hash=513fdccfd8baca98 rerun=ok nan=0
+gdn/shexp split=0 T=3 nodes=19 hash=81bb3d7e33fbb933 rerun=ok nan=0
+gdn/shexp split=1 T=1 nodes=18 hash=b35ccbab63d30a31 rerun=ok nan=0
+# fused-node dump of gdn_exact with the switches on
+== eval 1 n_nodes 19
+   7 ADD            node_7                         [32,1,1,1] s0= (reshaped)(f32) s1=leaf_3(f32)  FUSED+2
+  14 SIGMOID        node_14                        [1,32,1,1] s0= (reshaped)(f32)
+  15 MUL_MAT        node_15                        [1,1,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  16 SIGMOID        node_16                        [1,1,1,1] s0=node_15(f32)  FUSED+2
+== eval 2 n_nodes 19
+   7 ADD            node_7                         [32,1,1,1] s0= (reshaped)(f32) s1=leaf_3(f32)  FUSED+2
+  14 SIGMOID        node_14                        [1,32,1,1] s0= (reshaped)(f32)
+  15 MUL_MAT        node_15                        [1,1,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  16 SIGMOID        node_16                        [1,1,1,1] s0=node_15(f32)  FUSED+2
+== eval 3 n_nodes 19
+   7 ADD            node_7                         [32,3,1,1] s0= (reshaped)(f32) s1=leaf_3(f32)  FUSED+2
+  14 SIGMOID        node_14                        [1,32,3,1] s0= (reshaped)(f32)
+  15 MUL_MAT        node_15                        [1,3,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  16 SIGMOID        node_16                        [1,3,1,1] s0=node_15(f32)  FUSED+2
+== eval 4 n_nodes 19
+   7 ADD            node_7                         [32,3,1,1] s0= (reshaped)(f32) s1=leaf_3(f32)  FUSED+2
+  14 SIGMOID        node_14                        [1,32,3,1] s0= (reshaped)(f32)
+  15 MUL_MAT        node_15                        [1,3,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  16 SIGMOID        node_16                        [1,3,1,1] s0=node_15(f32)  FUSED+2
+== eval 5 n_nodes 18
+   4 MUL_MAT        node_4                         [64,1,1,1] s0=leaf_1(bf16) s1=leaf_2(f32)
+  14 MUL_MAT        node_14                        [1,1,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  15 SIGMOID        node_15                        [1,1,1,1] s0=node_14(f32)  FUSED+2
+== eval 6 n_nodes 18
+   4 MUL_MAT        node_4                         [64,1,1,1] s0=leaf_1(bf16) s1=leaf_2(f32)
+  14 MUL_MAT        node_14                        [1,1,1,1] s0=leaf_7(f32) s1=leaf_2(f32)
+  15 SIGMOID        node_15                        [1,1,1,1] s0=node_14(f32)  FUSED+2
+# mmvf_split_exact (LLAMA_QWEN4_FUSE_SPLIT op-level)
+bf16 ncols=8192 rows=256+4 fused=31905d2740a71606 split=31905d2740a71606 MATCH  us fused=33.2 split=38.3  # hc_{attn,ffn}_down | inject
+bf16 ncols=2048 rows=32+32 fused=e917864b0859a2ef split=e917864b0859a2ef MATCH  us fused=13.9 split=19.8  # ssm_beta | ssm_alpha
+f32 ncols=8192 rows=256+4 fused=081ac12d80a8034b split=081ac12d80a8034b MATCH  us fused=48.5 split=54.7  # f32 control
+bf16 ncols=2048 rows=100+7 fused=a5bd8be6b851dca9 split=a5bd8be6b851dca9 MATCH  us fused=15.3 split=19.8  # odd rows
+bf16 ncols=512 rows=64+3 fused=8119038e987b0f34 split=8119038e987b0f34 MATCH  us fused=14.5 split=20.5  # short rows path
+ALL MATCH
+demo-server restarted: active

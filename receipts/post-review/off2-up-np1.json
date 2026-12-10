@@ -1,0 +1,1942 @@
+{
+ "argv": [
+  "~/pvc-fix-20261209/up-cpu/bin/llama-server",
+  "-m",
+  "~/pvc-release-build-20261209/r6/model05/qwen2.5-0.5b-instruct-q8_0.gguf",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "18985",
+  "-c",
+  "8192",
+  "-t",
+  "16",
+  "-np",
+  "1",
+  "--slot-save-path",
+  "~/pvc-release-build-20261209/r6/out/slots-up-np1/"
+ ],
+ "extra_env": {},
+ "system": {
+  "text": "1. The moon is the only natural satellite in our solar system.\n2. The moon is approximately 384,400 kilometers (238,855 miles) in",
+  "prompt_n": 31,
+  "cache_n": 0,
+  "predicted_n": 40,
+  "top": [
+   [
+    [
+     "1",
+     -0.4116
+    ],
+    [
+     "The",
+     -1.4142
+    ]
+   ],
+   [
+    [
+     ".",
+     -0.0123
+    ],
+    [
+     ")",
+     -4.4071
+    ]
+   ],
+   [
+    [
+     " The",
+     -0.0261
+    ],
+    [
+     " Moon",
+     -4.8725
+    ]
+   ],
+   [
+    [
+     " moon",
+     -0.661
+    ],
+    [
+     " Moon",
+     -0.7944
+    ]
+   ],
+   [
+    [
+     " is",
+     -0.4124
+    ],
+    [
+     " has",
+     -1.8227
+    ]
+   ],
+   [
+    [
+     " the",
+     -1.3168
+    ],
+    [
+     " approximately",
+     -1.7381
+    ]
+   ],
+   [
+    [
+     " only",
+     -0.8645
+    ],
+    [
+     " second",
+     -1.8203
+    ]
+   ],
+   [
+    [
+     " natural",
+     -0.3567
+    ],
+    [
+     " satellite",
+     -2.7839
+    ]
+   ]
+  ]
+ },
+ "interleaved6": [
+  {
+   "text": "One fact about owls is that they are nocturnal hunters, meaning they are active at night and feed on insects, small mammals, and other animals.",
+   "prompt_n": 11,
+   "cache_n": 19,
+   "predicted_n": 32,
+   "top": [
+    [
+     [
+      "One",
+      -0.3783
+     ],
+     [
+      "O",
+      -2.1168
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.4793
+     ],
+     [
+      " interesting",
+      -2.1234
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.001
+     ],
+     [
+      " is",
+      -7.5556
+     ]
+    ],
+    [
+     [
+      " ow",
+      -0.0008
+     ],
+     [
+      " Ow",
+      -8.1347
+     ]
+    ],
+    [
+     [
+      "ls",
+      -0.0001
+     ],
+     [
+      "lets",
+      -10.1722
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.0113
+     ],
+     [
+      ",",
+      -5.5689
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.1328
+     ],
+     [
+      " their",
+      -2.4364
+     ]
+    ],
+    [
+     [
+      " they",
+      -0.0559
+     ],
+     [
+      " their",
+      -3.6982
+     ]
+    ]
+   ],
+   "conv": "owls",
+   "step": 1
+  },
+  {
+   "text": "Volcanoes are known for their explosive eruptions, which can cause significant damage to nearby areas. They are also known for their ability to produce lava flows, which can be used for various purposes such",
+   "prompt_n": 8,
+   "cache_n": 22,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Vol",
+      -0.5497
+     ],
+     [
+      "One",
+      -1.1034
+     ]
+    ],
+    [
+     [
+      "can",
+      -0.0026
+     ],
+     [
+      "cano",
+      -6.1117
+     ]
+    ],
+    [
+     [
+      "oes",
+      -0.0179
+     ],
+     [
+      "ic",
+      -4.3573
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.1246
+     ],
+     [
+      " can",
+      -3.6346
+     ]
+    ],
+    [
+     [
+      " known",
+      -1.8642
+     ],
+     [
+      " characterized",
+      -2.7349
+     ]
+    ],
+    [
+     [
+      " for",
+      -0.0279
+     ],
+     [
+      " to",
+      -4.2807
+     ]
+    ],
+    [
+     [
+      " their",
+      -0.2879
+     ],
+     [
+      " erupt",
+      -2.4072
+     ]
+    ],
+    [
+     [
+      " explosive",
+      -0.4238
+     ],
+     [
+      " dynamic",
+      -3.1477
+     ]
+    ]
+   ],
+   "conv": "volcanoes",
+   "step": 1
+  },
+  {
+   "text": "One fact about bridges is that they are essential for transportation and communication, facilitating the movement of people and goods across various distances. Bridges help in crossing rivers, canals, and other water bodies, enabling",
+   "prompt_n": 7,
+   "cache_n": 22,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "One",
+      -0.4504
+     ],
+     [
+      "A",
+      -1.4877
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.4494
+     ],
+     [
+      " important",
+      -2.3493
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.0016
+     ],
+     [
+      " is",
+      -6.9703
+     ]
+    ],
+    [
+     [
+      " bridges",
+      -0.0008
+     ],
+     [
+      " the",
+      -8.7337
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.0067
+     ],
+     [
+      ":",
+      -6.1418
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.1122
+     ],
+     [
+      " their",
+      -2.3684
+     ]
+    ],
+    [
+     [
+      " they",
+      -0.0439
+     ],
+     [
+      " bridges",
+      -4.0428
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.7948
+     ],
+     [
+      " connect",
+      -1.6626
+     ]
+    ]
+   ],
+   "conv": "bridges",
+   "step": 1
+  },
+  {
+   "text": "Tea is a versatile beverage that has been enjoyed for centuries. It is made from the leaves of the Camellia sinensis plant, which is native to China. The leaves are processed into tea",
+   "prompt_n": 7,
+   "cache_n": 22,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Te",
+      -0.4183
+     ],
+     [
+      "One",
+      -1.3779
+     ]
+    ],
+    [
+     [
+      "a",
+      -0.0006
+     ],
+     [
+      "as",
+      -7.5965
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.303
+     ],
+     [
+      " has",
+      -2.2425
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.4453
+     ],
+     [
+      " an",
+      -1.8691
+     ]
+    ],
+    [
+     [
+      " versatile",
+      -1.4405
+     ],
+     [
+      " popular",
+      -1.8882
+     ]
+    ],
+    [
+     [
+      " beverage",
+      -0.4286
+     ],
+     [
+      " drink",
+      -1.7363
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.6926
+     ],
+     [
+      " with",
+      -1.5797
+     ]
+    ],
+    [
+     [
+      " has",
+      -1.004
+     ],
+     [
+      " can",
+      -1.6186
+     ]
+    ]
+   ],
+   "conv": "tea",
+   "step": 1
+  },
+  {
+   "text": "Glaciers are massive ice sheets that cover large areas of the Earth's surface. They are formed by the accumulation of snow and ice from the ground, and they can be found in various climates around",
+   "prompt_n": 7,
+   "cache_n": 22,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Gl",
+      -0.4188
+     ],
+     [
+      "One",
+      -1.3469
+     ]
+    ],
+    [
+     [
+      "ac",
+      -0.0065
+     ],
+     [
+      "acial",
+      -5.9351
+     ]
+    ],
+    [
+     [
+      "iers",
+      -0.0001
+     ],
+     [
+      "ians",
+      -10.3851
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.1138
+     ],
+     [
+      ",",
+      -2.8684
+     ]
+    ],
+    [
+     [
+      " massive",
+      -1.5054
+     ],
+     [
+      " large",
+      -1.5933
+     ]
+    ],
+    [
+     [
+      " ice",
+      -0.9305
+     ],
+     [
+      " sheets",
+      -1.9813
+     ]
+    ],
+    [
+     [
+      " sheets",
+      -0.3157
+     ],
+     [
+      " masses",
+      -2.487
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.1561
+     ],
+     [
+      " found",
+      -3.8341
+     ]
+    ]
+   ],
+   "conv": "glaciers",
+   "step": 1
+  },
+  {
+   "text": "Violins are a type of stringed instrument that produces sound through the vibration of strings. They are typically made of wood and have a resonant cavity that amplifies the sound. The sound produced by",
+   "prompt_n": 8,
+   "cache_n": 22,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Viol",
+      -0.345
+     ],
+     [
+      "One",
+      -2.2619
+     ]
+    ],
+    [
+     [
+      "ins",
+      -0.0393
+     ],
+     [
+      "in",
+      -3.2583
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.1172
+     ],
+     [
+      " have",
+      -2.955
+     ]
+    ],
+    [
+     [
+      " a",
+      -1.5914
+     ],
+     [
+      " renowned",
+      -2.1998
+     ]
+    ],
+    [
+     [
+      " type",
+      -0.5934
+     ],
+     [
+      " string",
+      -2.6411
+     ]
+    ],
+    [
+     [
+      " of",
+      -0.0
+     ],
+     [
+      " and",
+      -10.7043
+     ]
+    ],
+    [
+     [
+      " string",
+      -0.2318
+     ],
+     [
+      " musical",
+      -2.6282
+     ]
+    ],
+    [
+     [
+      "ed",
+      -0.4405
+     ],
+     [
+      " instrument",
+      -1.2014
+     ]
+    ]
+   ],
+   "conv": "violins",
+   "step": 1
+  },
+  {
+   "text": "Another interesting fact about owls is that they are known for their ability to hear very well, which helps them locate prey in the dark. They have a highly developed ear that can detect low-frequency sounds",
+   "prompt_n": 14,
+   "cache_n": 61,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Another",
+      -0.9765
+     ],
+     [
+      "One",
+      -1.5485
+     ]
+    ],
+    [
+     [
+      " interesting",
+      -0.7134
+     ],
+     [
+      " fact",
+      -1.0683
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.1648
+     ],
+     [
+      " aspect",
+      -2.8867
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.061
+     ],
+     [
+      " is",
+      -2.8814
+     ]
+    ],
+    [
+     [
+      " ow",
+      -0.0017
+     ],
+     [
+      " the",
+      -8.0451
+     ]
+    ],
+    [
+     [
+      "ls",
+      -0.0002
+     ],
+     [
+      "les",
+      -9.4842
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.006
+     ],
+     [
+      ",",
+      -6.0012
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.1757
+     ],
+     [
+      " their",
+      -1.8959
+     ]
+    ]
+   ],
+   "conv": "owls",
+   "step": 2
+  },
+  {
+   "text": "Volcanoes are known for their explosive eruptions, which can cause significant damage to nearby areas. They are also known for their ability to produce lava flows, which can be used for various purposes.",
+   "prompt_n": 15,
+   "cache_n": 69,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Vol",
+      -0.721
+     ],
+     [
+      "Certainly",
+      -1.7455
+     ]
+    ],
+    [
+     [
+      "can",
+      -0.022
+     ],
+     [
+      "cano",
+      -3.921
+     ]
+    ],
+    [
+     [
+      "oes",
+      -0.0585
+     ],
+     [
+      "ic",
+      -3.3808
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.32
+     ],
+     [
+      " can",
+      -2.6442
+     ]
+    ],
+    [
+     [
+      " known",
+      -1.4732
+     ],
+     [
+      " characterized",
+      -2.3783
+     ]
+    ],
+    [
+     [
+      " for",
+      -0.052
+     ],
+     [
+      " to",
+      -3.391
+     ]
+    ],
+    [
+     [
+      " their",
+      -0.1846
+     ],
+     [
+      " producing",
+      -3.0657
+     ]
+    ],
+    [
+     [
+      " explosive",
+      -0.3037
+     ],
+     [
+      " destructive",
+      -3.0656
+     ]
+    ]
+   ],
+   "conv": "volcanoes",
+   "step": 2
+  },
+  {
+   "text": "Another fact about bridges is that they are crucial for connecting different regions of a country or continent. Bridges help in facilitating the movement of people and goods across long distances, making it easier for people to travel",
+   "prompt_n": 15,
+   "cache_n": 68,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Another",
+      -0.2105
+     ],
+     [
+      "A",
+      -3.0263
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.5162
+     ],
+     [
+      " important",
+      -2.6136
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.0538
+     ],
+     [
+      " is",
+      -3.2515
+     ]
+    ],
+    [
+     [
+      " bridges",
+      -0.0176
+     ],
+     [
+      " shorter",
+      -6.4415
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.0407
+     ],
+     [
+      ",",
+      -3.7169
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.0721
+     ],
+     [
+      " their",
+      -2.8344
+     ]
+    ],
+    [
+     [
+      " they",
+      -0.0111
+     ],
+     [
+      " their",
+      -5.5134
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.4395
+     ],
+     [
+      " can",
+      -2.4132
+     ]
+    ]
+   ],
+   "conv": "bridges",
+   "step": 2
+  },
+  {
+   "text": "Tea is a beverage made from the leaves of the Camellia sinensis plant, which is native to China. It is a popular drink that has been enjoyed for centuries.",
+   "prompt_n": 15,
+   "cache_n": 68,
+   "predicted_n": 37,
+   "top": [
+    [
+     [
+      "Te",
+      -0.0999
+     ],
+     [
+      "Certainly",
+      -4.0902
+     ]
+    ],
+    [
+     [
+      "a",
+      -0.0016
+     ],
+     [
+      "as",
+      -6.7054
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.2146
+     ],
+     [
+      ",",
+      -2.2001
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.3206
+     ],
+     [
+      " an",
+      -2.0549
+     ]
+    ],
+    [
+     [
+      " beverage",
+      -1.2098
+     ],
+     [
+      " popular",
+      -2.2421
+     ]
+    ],
+    [
+     [
+      " made",
+      -0.4466
+     ],
+     [
+      " that",
+      -2.239
+     ]
+    ],
+    [
+     [
+      " from",
+      -0.0147
+     ],
+     [
+      " by",
+      -4.807
+     ]
+    ],
+    [
+     [
+      " the",
+      -0.1297
+     ],
+     [
+      " leaves",
+      -3.2867
+     ]
+    ]
+   ],
+   "conv": "tea",
+   "step": 2
+  },
+  {
+   "text": "Glaciers are large ice sheets that cover large areas of the Earth's surface. They are formed by the accumulation of snow and ice from the ground, and they can be found in various climates around",
+   "prompt_n": 15,
+   "cache_n": 68,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Gl",
+      -0.602
+     ],
+     [
+      "Certainly",
+      -2.2918
+     ]
+    ],
+    [
+     [
+      "ac",
+      -0.0249
+     ],
+     [
+      "acier",
+      -4.4649
+     ]
+    ],
+    [
+     [
+      "iers",
+      -0.0007
+     ],
+     [
+      "iation",
+      -8.1409
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.1385
+     ],
+     [
+      ",",
+      -3.575
+     ]
+    ],
+    [
+     [
+      " large",
+      -1.8396
+     ],
+     [
+      " massive",
+      -1.9015
+     ]
+    ],
+    [
+     [
+      " ice",
+      -1.0432
+     ],
+     [
+      ",",
+      -1.727
+     ]
+    ],
+    [
+     [
+      " sheets",
+      -0.4902
+     ],
+     [
+      " masses",
+      -2.3211
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.3318
+     ],
+     [
+      ",",
+      -3.1599
+     ]
+    ]
+   ],
+   "conv": "glaciers",
+   "step": 2
+  },
+  {
+   "text": "Violins are a type of stringed instrument that produces sound through the vibration of strings. They are typically made of wood and have a resonant cavity that amplifies the sound. The sound produced by",
+   "prompt_n": 15,
+   "cache_n": 69,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Viol",
+      -0.7454
+     ],
+     [
+      "Another",
+      -1.7655
+     ]
+    ],
+    [
+     [
+      "ins",
+      -0.0861
+     ],
+     [
+      "in",
+      -2.5006
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.0918
+     ],
+     [
+      ",",
+      -3.4657
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.6973
+     ],
+     [
+      " also",
+      -1.8627
+     ]
+    ],
+    [
+     [
+      " type",
+      -0.1902
+     ],
+     [
+      " string",
+      -2.7539
+     ]
+    ],
+    [
+     [
+      " of",
+      -0.0
+     ],
+     [
+      " or",
+      -11.2294
+     ]
+    ],
+    [
+     [
+      " string",
+      -0.0465
+     ],
+     [
+      " musical",
+      -3.8615
+     ]
+    ],
+    [
+     [
+      "ed",
+      -0.0308
+     ],
+     [
+      " instrument",
+      -3.5224
+     ]
+    ]
+   ],
+   "conv": "violins",
+   "step": 2
+  },
+  {
+   "text": "One more interesting fact about owls is that they are believed to have originated in Africa and have been around for millions of years. They are often associated with the night sky and are often depicted in art",
+   "prompt_n": 17,
+   "cache_n": 114,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "One",
+      -0.4673
+     ],
+     [
+      "Another",
+      -2.2002
+     ]
+    ],
+    [
+     [
+      " more",
+      -0.4873
+     ],
+     [
+      " fact",
+      -1.8697
+     ]
+    ],
+    [
+     [
+      " interesting",
+      -0.3651
+     ],
+     [
+      " fact",
+      -1.3687
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.0537
+     ],
+     [
+      " historical",
+      -3.9497
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.0121
+     ],
+     [
+      " is",
+      -4.6119
+     ]
+    ],
+    [
+     [
+      " ow",
+      -0.0008
+     ],
+     [
+      " the",
+      -7.9161
+     ]
+    ],
+    [
+     [
+      "ls",
+      -0.0002
+     ],
+     [
+      "lets",
+      -8.9907
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.0188
+     ],
+     [
+      ",",
+      -4.6022
+     ]
+    ]
+   ],
+   "conv": "owls",
+   "step": 3
+  },
+  {
+   "text": "Volcanoes have been a source of natural disasters and have played a significant role in human history. They have been used for various purposes such as mining, agriculture, and even as a source of power",
+   "prompt_n": 17,
+   "cache_n": 123,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Vol",
+      -0.1378
+     ],
+     [
+      "Histor",
+      -3.7696
+     ]
+    ],
+    [
+     [
+      "can",
+      -0.001
+     ],
+     [
+      "cano",
+      -7.0869
+     ]
+    ],
+    [
+     [
+      "oes",
+      -0.016
+     ],
+     [
+      "ic",
+      -4.5866
+     ]
+    ],
+    [
+     [
+      " have",
+      -0.7934
+     ],
+     [
+      " are",
+      -0.8543
+     ]
+    ],
+    [
+     [
+      " been",
+      -0.7865
+     ],
+     [
+      " played",
+      -1.1855
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.4001
+     ],
+     [
+      " active",
+      -2.767
+     ]
+    ],
+    [
+     [
+      " source",
+      -0.9481
+     ],
+     [
+      " subject",
+      -2.044
+     ]
+    ],
+    [
+     [
+      " of",
+      -0.0002
+     ],
+     [
+      " for",
+      -8.7728
+     ]
+    ]
+   ],
+   "conv": "volcanoes",
+   "step": 3
+  },
+  {
+   "text": "One more fact about bridges is that they are significant in the history of transportation. Bridges have played a crucial role in the development of transportation systems, connecting different regions and facilitating the movement of people and goods",
+   "prompt_n": 17,
+   "cache_n": 122,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "One",
+      -0.2702
+     ],
+     [
+      "Another",
+      -1.8172
+     ]
+    ],
+    [
+     [
+      " more",
+      -0.349
+     ],
+     [
+      " fact",
+      -1.3471
+     ]
+    ],
+    [
+     [
+      " fact",
+      -0.0192
+     ],
+     [
+      ",",
+      -4.9715
+     ]
+    ],
+    [
+     [
+      " about",
+      -0.005
+     ],
+     [
+      " is",
+      -5.5545
+     ]
+    ],
+    [
+     [
+      " bridges",
+      -0.0003
+     ],
+     [
+      " the",
+      -9.6872
+     ]
+    ],
+    [
+     [
+      " is",
+      -0.0073
+     ],
+     [
+      ",",
+      -5.3755
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.0529
+     ],
+     [
+      " their",
+      -3.2199
+     ]
+    ],
+    [
+     [
+      " they",
+      -0.01
+     ],
+     [
+      " their",
+      -6.1016
+     ]
+    ]
+   ],
+   "conv": "bridges",
+   "step": 3
+  },
+  {
+   "text": "Tea has a long history, with evidence of its use dating back to ancient civilizations. It was first cultivated in China around 3000 BCE, and it was introduced to Europe in the",
+   "prompt_n": 16,
+   "cache_n": 119,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Te",
+      -0.0464
+     ],
+     [
+      "The",
+      -3.9133
+     ]
+    ],
+    [
+     [
+      "a",
+      -0.0001
+     ],
+     [
+      "as",
+      -9.3371
+     ]
+    ],
+    [
+     [
+      " has",
+      -0.4552
+     ],
+     [
+      " is",
+      -1.9091
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.3416
+     ],
+     [
+      " been",
+      -1.4023
+     ]
+    ],
+    [
+     [
+      " long",
+      -0.5087
+     ],
+     [
+      " rich",
+      -1.0453
+     ]
+    ],
+    [
+     [
+      " history",
+      -0.466
+     ],
+     [
+      " and",
+      -1.0232
+     ]
+    ],
+    [
+     [
+      ",",
+      -0.7548
+     ],
+     [
+      " dating",
+      -1.2397
+     ]
+    ],
+    [
+     [
+      " with",
+      -0.9323
+     ],
+     [
+      " dating",
+      -1.0582
+     ]
+    ]
+   ],
+   "conv": "tea",
+   "step": 3
+  },
+  {
+   "text": "Glaciers are large ice sheets that cover large areas of the Earth's surface. They are formed by the accumulation of snow and ice from the ground, and they can be found in various climates around",
+   "prompt_n": 17,
+   "cache_n": 122,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Gl",
+      -0.0499
+     ],
+     [
+      "The",
+      -4.875
+     ]
+    ],
+    [
+     [
+      "ac",
+      -0.002
+     ],
+     [
+      "acier",
+      -7.1188
+     ]
+    ],
+    [
+     [
+      "iers",
+      -0.0006
+     ],
+     [
+      "ials",
+      -8.9349
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.3792
+     ],
+     [
+      " have",
+      -2.2255
+     ]
+    ],
+    [
+     [
+      " large",
+      -0.753
+     ],
+     [
+      " massive",
+      -1.0347
+     ]
+    ],
+    [
+     [
+      " ice",
+      -0.0099
+     ],
+     [
+      ",",
+      -5.0997
+     ]
+    ],
+    [
+     [
+      " sheets",
+      -0.0014
+     ],
+     [
+      " layers",
+      -7.9556
+     ]
+    ],
+    [
+     [
+      " that",
+      -0.0036
+     ],
+     [
+      " formed",
+      -6.4516
+     ]
+    ]
+   ],
+   "conv": "glaciers",
+   "step": 3
+  },
+  {
+   "text": "Violins are a type of stringed instrument that produces sound through the vibration of strings. They are typically made of wood and have a resonant cavity that amplifies the sound. The sound produced by",
+   "prompt_n": 17,
+   "cache_n": 123,
+   "predicted_n": 40,
+   "top": [
+    [
+     [
+      "Viol",
+      -0.0276
+     ],
+     [
+      "The",
+      -4.7132
+     ]
+    ],
+    [
+     [
+      "ins",
+      -0.0125
+     ],
+     [
+      "in",
+      -4.3891
+     ]
+    ],
+    [
+     [
+      " are",
+      -0.6081
+     ],
+     [
+      " have",
+      -1.7071
+     ]
+    ],
+    [
+     [
+      " a",
+      -0.1762
+     ],
+     [
+      " an",
+      -2.982
+     ]
+    ],
+    [
+     [
+      " type",
+      -0.0576
+     ],
+     [
+      " musical",
+      -4.6119
+     ]
+    ],
+    [
+     [
+      " of",
+      -0.0
+     ],
+     [
+      " and",
+      -12.2602
+     ]
+    ],
+    [
+     [
+      " string",
+      -0.0261
+     ],
+     [
+      " instrument",
+      -4.2919
+     ]
+    ],
+    [
+     [
+      "ed",
+      -0.0061
+     ],
+     [
+      " instrument",
+      -5.1322
+     ]
+    ]
+   ],
+   "conv": "violins",
+   "step": 3
+  }
+ ],
+ "completion": [
+  {
+   "status": 200,
+   "content": " Paris. It is the largest city in Europe and the second",
+   "prompt_n": 5,
+   "cache_n": 0
+  },
+  {
+   "status": 200,
+   "content": " Paris. It is the largest city in Europe and the second",
+   "prompt_n": 1,
+   "cache_n": 4
+  }
+ ],
+ "pvc_fields": {
+  "text": "Hello, how can I help you today?",
+  "prompt_n": 35,
+  "cache_n": 0,
+  "predicted_n": 10,
+  "top": [
+   [
+    [
+     "Hello",
+     -0.0315
+    ],
+    [
+     "Hi",
+     -4.3553
+    ]
+   ],
+   [
+    [
+     ",",
+     -0.5979
+    ],
+    [
+     "!",
+     -0.8748
+    ]
+   ],
+   [
+    [
+     " how",
+     -0.0593
+    ],
+    [
+     " welcome",
+     -3.8148
+    ]
+   ],
+   [
+    [
+     " can",
+     -0.7174
+    ],
+    [
+     " are",
+     -1.105
+    ]
+   ],
+   [
+    [
+     " I",
+     -0.0002
+    ],
+    [
+     " you",
+     -9.3315
+    ]
+   ],
+   [
+    [
+     " help",
+     -0.4999
+    ],
+    [
+     " assist",
+     -0.9379
+    ]
+   ],
+   [
+    [
+     " you",
+     -0.0167
+    ],
+    [
+     "?",
+     -4.1356
+    ]
+   ],
+   [
+    [
+     " today",
+     -0.1234
+    ],
+    [
+     "?",
+     -2.1597
+    ]
+   ]
+  ]
+ },
+ "stream": "Sure, here are the words for counting from one to five:\n\n1. One\n2. Two\n3. Three",
+ "routes": {
+  "/pvc/info": 404,
+  "/pvc/cells": 404,
+  "/slots": 200,
+  "/props": 200
+ },
+ "routes_post": {
+  "/pvc/save": 404,
+  "/pvc/load": 404,
+  "/pvc/clear": 404
+ },
+ "slot_save": 200,
+ "slot_restore": 200,
+ "after_restore": {
+  "text": "1. The moon is the only natural satellite in our solar system.\n2. The moon is approximately 384,400 kilometers (238,855 miles) in",
+  "prompt_n": 1,
+  "cache_n": 30,
+  "predicted_n": 40,
+  "top": [
+   [
+    [
+     "1",
+     -0.5049
+    ],
+    [
+     "The",
+     -1.2417
+    ]
+   ],
+   [
+    [
+     ".",
+     -0.0133
+    ],
+    [
+     ")",
+     -4.3339
+    ]
+   ],
+   [
+    [
+     " The",
+     -0.0273
+    ],
+    [
+     " Moon",
+     -4.7701
+    ]
+   ],
+   [
+    [
+     " moon",
+     -0.6739
+    ],
+    [
+     " Moon",
+     -0.7881
+    ]
+   ],
+   [
+    [
+     " is",
+     -0.405
+    ],
+    [
+     " has",
+     -1.8045
+    ]
+   ],
+   [
+    [
+     " the",
+     -1.3071
+    ],
+    [
+     " approximately",
+     -1.7634
+    ]
+   ],
+   [
+    [
+     " only",
+     -0.8588
+    ],
+    [
+     " second",
+     -1.7384
+    ]
+   ],
+   [
+    [
+     " natural",
+     -0.3423
+    ],
+    [
+     " satellite",
+     -2.8242
+    ]
+   ]
+  ]
+ },
+ "log_counts": {
+  "selected slot by LCP similarity": 21,
+  "selected slot by LRU": 3,
+  "PVC": 0,
+  "kv_unified = 'true'": 0,
+  "kv_unified = 'false'": 1,
+  "n_slots = ": 1
+ }
+}

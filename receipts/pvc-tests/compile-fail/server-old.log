@@ -1,0 +1,31 @@
+0.00.004.618 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.004.836 W srv  llama_server: -----------------
+0.00.004.839 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.004.840 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.004.840 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.004.840 W srv  llama_server: -----------------
+0.00.006.165 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.416.066 I cmn          init: llama threadpool init, n_threads = 20
+0.01.903.643 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 1024, kv_unified = 'false'
+0.01.912.370 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.01.912.444 I srv  llama_server: model loaded
+0.01.912.451 I srv  llama_server: listening on http://127.0.0.1:18971
+0.02.132.696 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.02.132.790 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.36.515.695 E operator(): could not allocate the PVC page store (512 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.36.529.243 E slot   operator(): id  0 | task 0 | PVC chunk compile: the page store (512 cells) does not fit in memory
+0.36.529.263 E srv    send_error: task id = 0, error: PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory
+0.36.529.284 I slot      release: id  0 | task 0 | stop processing: n_tokens = 0, truncated = 0
+~/pvc-fix2-20261209/src-inject-old/tools/server/server-context.cpp:232: GGML_ASSERT(!batch_rendered) failed
+0.36.529.342 W srv          stop: cancel task, id_task = 0
+~/pvc-fix2-20261209/inject-old/bin/libggml-base.so.0(+0x1c26b)[0x795fd334926b]
+~/pvc-fix2-20261209/inject-old/bin/libggml-base.so.0(ggml_print_backtrace+0x21c)[0x795fd33496ec]
+~/pvc-fix2-20261209/inject-old/bin/libggml-base.so.0(ggml_abort+0x15b)[0x795fd33498cb]
+~/pvc-fix2-20261209/inject-old/bin/libllama-server-impl.so(_ZN19server_context_impl12update_slotsEv+0xafc)[0x795fd357178c]
+~/pvc-fix2-20261209/inject-old/bin/libllama-server-impl.so(_ZN12server_queue10start_loopEl+0x125)[0x795fd3516445]
+~/pvc-fix2-20261209/inject-old/bin/libllama-server-impl.so(_Z12llama_serverR13common_paramsiPPc+0x4289)[0x795fd34d00b9]
+~/pvc-fix2-20261209/inject-old/bin/libllama-server-impl.so(_Z12llama_serveriPPc+0xd6)[0x795fd34d1276]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x795fd2c2a1ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x795fd2c2a28b]
+~/pvc-fix2-20261209/inject-old/bin/llama-server(+0x12a5)[0x64496147e2a5]
+timeout: the monitored command dumped core

@@ -1,0 +1,23 @@
+0.00.005.007 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.005.224 W srv  llama_server: -----------------
+0.00.005.227 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.005.228 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.005.228 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.005.228 W srv  llama_server: -----------------
+0.00.006.587 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.348.084 I cmn          init: llama threadpool init, n_threads = 20
+0.01.891.845 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.901.338 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.01.901.392 I srv  llama_server: model loaded
+0.01.901.399 I srv  llama_server: listening on http://127.0.0.1:8080
+0.01.901.400 W srv  llama_server: NOTICE: server default port will be changed to :9931 in a future release
+0.01.901.401 W srv  llama_server:         ref: https://github.com/ggml-org/llama.cpp/pull/26508
+0.02.115.960 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.02.116.150 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.06.410.878 I slot print_timing: id  0 | task 0 | prompt eval time =    1920.75 ms /    48 tokens (   40.02 ms per token,    24.99 tokens per second)
+0.06.410.892 I slot print_timing: id  0 | task 0 |        eval time =    2373.84 ms /    22 tokens (  113.04 ms per token,     8.85 tokens per second)
+0.06.410.894 I slot print_timing: id  0 | task 0 |       total time =    4294.60 ms /    70 tokens
+0.06.410.908 I slot print_timing: id  0 | task 0 |    graphs reused =         21
+0.06.411.070 I slot      release: id  0 | task 0 | stop processing: n_tokens = 69, truncated = 0
+0.06.880.275 I slot      release: id  0 | task 0 | PVC saved: 69 cells to ~/pvc-release-build-20261209/r6/out/ex-cpu/pvc-store/ferry-65ccd43328084b228790c3754cce55f5.pvc (save 0.12s, manifest 0.04s)
+0.07.434.253 I srv    operator(): operator(): cleaning up before exit...

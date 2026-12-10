@@ -1,0 +1,4 @@
+=== 22:04:09 200k B1 load: 5.60 5.67 8.12 gpu: 568 MiB, 0 %
+=== 22:33:18 200k B1 exit 0 load mean 3.6 samples-with-ffmpeg 42 samples-with-browser 191 of 346
+=== 22:33:18 200k B2 load: 9.92 5.68 4.76 gpu: 568 MiB, 0 %
+=== 22:33:54 200k B2 exit 0 load mean 7.8 samples-with-ffmpeg 0 samples-with-browser 8 of 8

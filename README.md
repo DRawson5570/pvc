@@ -1,0 +1,178 @@
+# PVC: Paged Virtual Context for llama.cpp
+
+PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
+It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
+
+## What it does
+
+A normal llama.cpp server keeps a conversation's attention state (the KV cache) in memory.
+Upstream llama.cpp can already keep that state beyond one request in two ways:
+`--cache-ram` keeps recent prompt caches in host memory while the server runs, and
+`--slot-save-path` with `POST /slots/{id}?action=save` and `?action=restore` writes a slot to a file and reads it back when a client asks for it.
+
+PVC adds a page store beside the KV cache:
+
+- Every turn is saved by itself. At the end of a turn the server copies the session's cells into the page and writes it to a file named after the session. Clients send a `session_id`; they make no save or restore calls.
+- The page does not have to fit in the live cache. The live window (`-c`) can stay a few thousand cells while the page holds the long history, in GPU memory or, much slower, in host memory.
+- Decode holds up better at depth. With this release build on an RTX 3080 (official model file, experts on the CPU), decode ran at 14.89 tokens/s with PVC and 14.87 on the plain path at 100,000 tokens, and at 13.39 and 10.25 at 200,000 tokens. The host was shared with other work, and the 200k plain phase ran under heavier load, so part of that gap may be load ([receipts/speed/](receipts/speed/README.md)).
+
+On the next turn, even after a restart, the server loads the page and matches the resent conversation against the page's token record.
+It reuses the matching cells and processes the rest again: the newest part of the conversation, which includes the previous reply and the live window.
+In the restart example below the page holds 68 cells and 32 of the 97 prompt tokens are reused.
+At 100,000 tokens a warm turn re-reads a 2,044-token window, so a warm turn on a running server is slower than plain llama.cpp's (see [LIMITATIONS.md](LIMITATIONS.md)).
+The model attends to the page and the live cache together.
+For hybrid models such as Qwen4 the page also holds the recurrent state.
+
+The page format can hold pages joined from separately compiled parts, but this release ships no tool to join pages, so that is not claimed here.
+
+The series also carries CUDA decode work for older NVIDIA GPUs (Tesla M40, sm_52).
+Most of it is off unless you turn it on. With the nine switches of the M40 profile on, decoding gave the same tokens and top-5 log-probabilities as with them off (see Measured). `GGML_CUDA_MMVDQ` is not bit-identical and stays opt-in.
+
+## What is in the series
+
+The patches in [patches/](patches/) apply in order to one upstream commit, pinned in [pins/llama.cpp](pins/llama.cpp).
+
+| Patches | What they do |
+|---|---|
+| 0001-0003 | CUDA fixes and switches for older GPUs: separate argsort keys, CUDA graphs below Volta when asked, an opt-in float mat-vec for GPUs without DP4A |
+| 0004-0005 | PVC in the engine and in the server |
+| 0006-0007 | Qwen4 loading fixes and a long-page fix for its sparse-attention indexer |
+| 0008 | Accepts a page record that matches the prompt as text when the tokenizer splits it differently |
+| 0009-0011 | CUDA kernels for long pages, written for the Tesla M40 (by Astra). They have no switch: they run on any NVIDIA GPU when their narrow shape conditions match (see [docs/SWITCHES.md](docs/SWITCHES.md#default-on-items-to-review)). Their outputs were byte-identical to the stock kernels in op tests on a Tesla M40 (sm_52); other GPUs were not tested |
+| 0012-0017 | Tesla M40 mat-vec and fusion work, mostly behind switches |
+| 0018 | Keeps session files inside the page store: plain session ids only, and `/pvc/save` and `/pvc/load` take a name, not a path |
+
+Every switch is documented in [docs/SWITCHES.md](docs/SWITCHES.md).
+Patches 0004 and 0005 are large (about 5,900 and 2,900 lines); they were not split, because the parts depend on each other and splitting them by hand would need each step rebuilt and retested.
+Some commit messages quote timings from development runs. Only the numbers in this README, LIMITATIONS.md and docs/SWITCHES.md are backed by files in [receipts/](receipts/).
+
+## Build
+
+You need Git, CMake 3.24 or newer, a C++17 compiler, Python 3 for the example scripts and, for NVIDIA GPUs, the CUDA toolkit.
+From this directory:
+
+```bash
+bash tools/materialize.sh src/llama.cpp
+cmake -S src/llama.cpp -B build -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build build --parallel 8 --target llama-server
+```
+
+`materialize.sh` fetches the pinned llama.cpp commit and applies every patch with `git am`.
+Set `CMAKE_CUDA_ARCHITECTURES` to your GPU (`52` for a Tesla M40, `86` for an RTX 30-series, `"52;86"` for both).
+If `nvcc` is not on your `PATH`, add the toolkit's `bin` directory. If the linker cannot find `libcudart`, add the toolkit's `lib64` directory to `LD_LIBRARY_PATH`.
+For a container build: `docker build -t pvc .` (CUDA 12.0, sm_52 and sm_86). The image builds ([receipts/docker/](receipts/docker/README.md)). It was not run on a GPU for this release: no host with the NVIDIA Container Toolkit was available.
+
+## Model
+
+The tested model is the Q4_K_M GGUF of Qwen/Qwen4-35B-A3B published by ggml-org:
+<https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF>. It is split into three files:
+
+| File | sha256 |
+|---|---|
+| `Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf` | `3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c` |
+| `Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf` | `5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634` |
+| `Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf` | `70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7` |
+
+```bash
+for i in 1 2 3; do
+  curl -L -O "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-Q4_K_M-0000$i-of-00003.gguf"
+done
+sha256sum Qwen4-35B-A3B-Q4_K_M-*.gguf
+```
+
+Pass the first file to `-m`; llama.cpp loads the other two from the same directory.
+The hashes above match the Hugging Face API's LFS hashes for these files ([receipts/official-model/download/](receipts/official-model/download/)).
+
+## Run: restart and recall
+
+Use a private directory on durable storage for the pages.
+Pages contain the conversation.
+`LLAMA_PVC_PREALLOC_CELLS` fixes the page capacity. Without it the page sizes itself from free GPU memory.
+
+```bash
+install -d -m 700 "$PWD/pvc-store"
+LLAMA_PVC_DIR="$PWD/pvc-store" LLAMA_PVC_PREALLOC_CELLS=16384 ./build/bin/llama-server \
+  -m /path/to/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf -c 4096 -np 1 \
+  --host 127.0.0.1 --port 8080
+```
+
+In a second terminal:
+
+```bash
+python3 tools/session_example.py remember
+```
+
+Wait until the server log shows `PVC saved: ... cells`, then stop the server (Ctrl-C) and start it again with the same command. Then:
+
+```bash
+python3 tools/session_example.py recall
+```
+
+The example sends a `session_id` with each request and resends the whole conversation, as a chat client does.
+On the second run the server log shows `PVC loaded: ... cells` before the answer.
+The answer alone does not prove the page was used, because the conversation is resent. Check the log line too.
+
+Session ids must be plain names: letters, digits, `.`, `_` and `-`, at most 128 characters. `tools/check_session_paths.py --store "$PWD/pvc-store"` sends bad session ids and paths to a running server, expects each to be refused, and checks that the store holds only the expected files.
+
+Pages are large: the example's 68-cell page is 67.7 MB plus a 66 MB recurrent-state file. Without `LLAMA_PVC_DIR` PVC is off and the server behaves like upstream llama.cpp for every model upstream can load ([receipts/pvc_off_equivalence/](receipts/pvc_off_equivalence/README.md)); patches 0006-0007 add Qwen4 support that upstream lacks.
+
+Keep one parallel slot (`-np 1`). Read [LIMITATIONS.md](LIMITATIONS.md) before you expose the server to anyone else.
+
+## Supported hardware
+
+- NVIDIA GPUs with CUDA. Tested on a Tesla M40 (sm_52) and an RTX 3080 (sm_86), built with CUDA 11.8.
+- Tesla M40 notes:
+  - Build with `-DCMAKE_CUDA_ARCHITECTURES=52`. CUDA 11.8 with gcc 11 is known to work.
+    CUDA 11.8 does not accept newer gcc versions. Point it at gcc 11 with `-DCMAKE_CUDA_HOST_COMPILER=g++-11`.
+  - A 12 GB M40 cannot hold all of Qwen4-35B-A3B. Keep the experts on the CPU with `--n-cpu-moe 40` and the rest on the GPU with `-ngl 99`.
+  - The M40 numbers below were measured with these nine switches, all off by default. Eight have op-level
+    byte-identity receipts; `GGML_CUDA_GRAPHS_BELOW_AMPERE` launches the same kernels from a captured graph and has
+    none of its own (details in [docs/SWITCHES.md](docs/SWITCHES.md#m40-profile)):
+
+    ```
+    GGML_CUDA_GRAPHS_BELOW_AMPERE=1 GGML_CUDA_MMVQ_SMALLK_ITERS=2 GGML_CUDA_MMVQ_FUSE_OLD=1
+    LLAMA_QWEN4_FUSE_SPLIT=1 GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1
+    GGML_CUDA_MMVF_SHORT_ROWS=1 GGML_CUDA_MMVF_ILP=1 GGML_CUDA_MMVF_MULTI_ROW=2
+    ```
+- CPU only: builds without CUDA and passed the restart example ([receipts/cpu/](receipts/cpu/README.md)). Set `LLAMA_PVC_PREALLOC_CELLS`, because without a GPU the page has no memory to size itself from. CPU speed was not measured.
+
+## Measured
+
+All numbers below come from files in [receipts/](receipts/). [receipts/BUILDS.md](receipts/BUILDS.md) names the binary behind each run.
+
+The GPU, Tesla M40 and earlier CPU rows ran the release build made just before a last post-review check. That check led to four small fixes in the `/pvc` routes and in how a failed end-of-turn capture is logged, and to one unused export being removed. The final patches were verified on a CPU-only build only; the CUDA build was compiled but not run on a GPU ([receipts/post-review/](receipts/post-review/README.md)).
+
+Two model files were used:
+
+- the official ggml-org Q4_K_M (see [Model](#model)) on an RTX 3080 10 GB;
+- for the Tesla M40 and CPU runs, an earlier Q4_K_M GGUF whose metadata names Qwen4-35B-A3B (sha256 `8f8e4bd9b97bbfa6eba2c3535ecbccb281ccc8687a80c0cd82e24ed402eb73c5`). Its download source is not traceable, and its metadata differs from the official file (an imatrix quantization; [receipts/official-model/earlier-file/](receipts/official-model/earlier-file/gguf-metadata.txt)).
+
+| What | Model, hardware | Result | Receipt |
+|---|---|---|---|
+| Stranger's pass | earlier file, Tesla M40; official file, RTX 3080 | A fresh clone of this repository, built and run exactly as this README says: on both cards the restarted server loaded the page (68 cells), reused 32 of 97 tokens and answered `LILAC-20820`; `check_session_paths.py` 13 of 13 | [notes](receipts/stranger-pass/README.md) |
+| Speed and recall at 100,000 tokens | official file, RTX 3080, release build | Decode 14.87 tokens/s plain, 14.89 with PVC; cold read 542 s and 539 s; recall 5/5 on both; warm turn 2.1 s plain, 23.0 s with PVC; restart to next turn 3.5 s with slot restore, 31.4 s with the page reload | [notes](receipts/speed/README.md) |
+| Speed and recall at 200,000 tokens | official file, RTX 3080, release build, `-ub 128` | Decode 10.25 tokens/s plain, 13.39 with PVC (the plain phase ran under heavier host load); cold read 1,885 s and 1,680 s; recall 5/5 plain, 4/5 with PVC; warm turn 2.4 s plain, 26.1 s with PVC; restart to next turn 4.3 s and 30.6 s | [notes](receipts/speed/README.md) |
+| README example | official file, RTX 3080 | After a restart: `PVC loaded: 68 cells`, 32 of 97 prompt tokens reused, answer `LILAC-20820`; `check_session_paths.py` 13 of 13; page files mode 0600 | [notes](receipts/official-model/README.md) |
+| Restart and recall | earlier file, Tesla M40 | `tools/base_model_check.py restart`: page loaded after a restart, answer `LILAC-20820` | [restart.json](receipts/functional/restart/restart.json) |
+| Restart and recall, CPU-only build | earlier file, Xeon E5-2680 v2 | Page loaded after a restart (69 cells), answer `LILAC-20820`; replies match one server without a restart | [notes](receipts/cpu/README.md) |
+| PVC off equals upstream | Qwen2.5-0.5B-Instruct, RTX 3080 | Without `LLAMA_PVC_DIR`, at the default `-np` and at `-np 1`: multi-turn, interleaved, streaming and `/completion` requests, slot save and restore, `/pvc/*` routes (404): identical text, top-2 log-probabilities, `prompt_n`, `cache_n` and slot choices to upstream llama.cpp at the pin (this repository's script and the second reviewer's) | [notes](receipts/pvc_off_equivalence/README.md) |
+| Page store larger than the GPU | official file, RTX 3080 | A 2,000,000-cell store on 10 GB: at a save, the save failed with an error naming `LLAMA_PVC_PREALLOC_CELLS` and no page was written; while compiling a long prompt, that request got HTTP 500 with the same advice; the server kept answering both times | [notes](receipts/oom/README.md) |
+| Malformed pages and bad requests | earlier file, Xeon CPU-only build | Four corrupted copies of a real page (truncated, huge lengths, huge cell count, short block) were each refused with a specific reason and the turn ran without them, with peak memory unchanged after the first case; a symlinked sidecar was not followed and the save logged as failed; 18 bad `/pvc` requests and non-string names got HTTP 400; the server stayed up | [notes](receipts/pvc-tests/README.md) |
+| Post-review fixes, final patches | earlier file and Qwen2.5-0.5B-Instruct, Xeon CPU-only build | Oversized `/pvc` arguments got HTTP 400; three page-changing `/pvc` requests sent during one reply all completed (the previous build left two waiting); a failed capture made `/pvc/capture` and `/pvc/checkpoint` answer HTTP 500 and the end-of-turn save logged the dropped page; PVC off identical to upstream at the default `-np` and `-np 1`; the README restart example answered `LILAC-20820` after a restart; CUDA build compiled with the same 1 warning, not run | [notes](receipts/post-review/README.md) |
+| Compiler warnings | build host, gcc 13, CUDA 11.8 | Same count as upstream: CPU-only 0 and 0, CUDA 1 and 1 (the same upstream warning) | [logs](receipts/warnings/) |
+| M40 profile, identity | earlier file, Tesla M40 | All nine switches off vs all nine on, 3 prompts x 128 tokens x 3 rounds, greedy: token ids and top-5 log-probabilities identical | [profile-compare.txt](receipts/functional/profile/profile-compare.txt) |
+| M40 profile, speed | earlier file, Tesla M40 | Median decode off -> on: code 16.67 -> 19.19, prose 17.13 -> 19.71, edit 16.48 -> 21.29 tokens/s (+15% to +29%; the host was shared) | [profile-compare.txt](receipts/functional/profile/profile-compare.txt) |
+| Backend op tests | Tesla M40 | MUL_MAT 1217, MUL_MAT_ID 884, GET_ROWS 111, TOP_K 517, ARGSORT 98, RMS_NORM 51, FLASH_ATTN_EXT 2936: all passed with all switches off and with the nine-switch profile | [test-backend-ops.log](receipts/functional/ops/test-backend-ops.log) |
+| Byte identity, patches 0009-0017 | Tesla M40, op level | Each patch or switch against the stock kernel, both arms recorded, the kernel that ran shown by a GPU trace: all outputs byte-identical | [receipts/op-identity/](receipts/op-identity/INDEX.txt) |
+| `GGML_CUDA_MMVDQ` (0003) | Tesla M40, op level | Differs from the stock quantized mat-vec by about 4e-3 relative L2 (3.4e-3 to 1.1e-2); against an exact reference it is 5e-7 to 3e-5 off, the stock kernel about 3.8e-3 | [0003-mmvdq-difference.txt](receipts/op-identity/0003-mmvdq-difference.txt) |
+| Short-rows mat-vec (0012), timing | Tesla M40, synthetic weights | BF16 256 x 8192: 79.3 -> 45.2 us | [off](receipts/m40-v3/exact-off.txt) · [on](receipts/m40-v3/exact-on.txt) |
+| ILP mat-vec (0017), timing | Tesla M40, synthetic weights | BF16 256 x 8192: 31.69 -> 21.17 us | [op-mmvf-ilp-multirow.txt](receipts/m40-v4/op-mmvf-ilp-multirow.txt) |
+| Argsort fix (0001) | Tesla M40 | Top-2051 at widths 4,096 and 196,864, 1 and 3 rows, matches a CPU sort | [sort.log](receipts/argsort/sort.log) |
+
+The two timing rows and the argsort row were recorded during development with the same kernel code.
+Long-context costs measured with the development build are in [LIMITATIONS.md](LIMITATIONS.md#costs).
+
+## License
+
+MIT, like llama.cpp. [License](LICENSE) · [llama.cpp license](licenses/llama.cpp.txt) · [Credits](CREDITS.md)

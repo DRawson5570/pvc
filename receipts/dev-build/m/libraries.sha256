@@ -1,0 +1,11 @@
+d5aa14c583b71aeca1f497beeb799aef6c03df4840c6f5321ae347b9ccf4440a  ~/build-pvc-host-g6/bin/llama-server
+6ea0e09b177ee176d10a2d05fde5e8de2e6a703ba4f01586ac8d7b054457022a  ~/build-pvc-host-g6/bin/libggml-base.so.0.22.0
+cb33fd0a34163b92b34803ad7ce28c6a8c285f6eecb571c7d9934c43df61306b  ~/build-pvc-host-g6/bin/libggml-cpu.so.0.22.0
+944896b41bf2f38a40ac07dec0151fb81eb334413b2873227a71df5b12ef5c07  ~/build-pvc-host-g6/bin/libggml-cuda.so.0.22.0
+fbf364b82ced95648f9062bcbc645cdbfc5a2238cda4785f91a8a017549dc9c7  ~/build-pvc-host-g6/bin/libggml.so.0.22.0
+f6c086ef580f3b6af756c239e504107a0ed344e70b720f0df0b3b4fb53d53432  ~/build-pvc-host-g6/bin/libllama-common.so.0.3.0
+f9a003b019f0350f3875588eca5a1aac2d2500791779eade58da8f463fee83ae  ~/build-pvc-host-g6/bin/libllama.so.0.3.0
+39471703e1bdf558122bcd3e898d663b80483de2df3ce19664a71959e0f18e81  ~/build-pvc-host-g6/bin/libmtmd.so.0.3.0
+3e178f0f91b880fd9cdf7bdbfaf3fc69492875c076437fa1c174bd5de70bb9ad  /data/models/pvc-trials/qwen4-35b-4k/speed-3080-20261208/rank/libggml-cuda.so.0.22.0
+98e16395601de0c17eae169350cfc778255507b28444e322ae8404461968a544  ~/lab/archive/qwen4-35b-4k/bin/libllama.so.0
+95b709c854fc9b929c0084bd30fe2daf74cd4c869be35ae986becd920ca31e0f  ~/lab/archive/qwen4-35b-4k/bin/libllama-server-impl.so

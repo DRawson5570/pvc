@@ -1,0 +1,53 @@
+{
+  "tokens": 200000,
+  "format": "little-endian uint32",
+  "sha256": "82d57f479977b8eaade5698ec864567a789c40eba16dd3dd2ee5b209c24c91ae",
+  "parent_sha256": "b227d942adadb1a585dcba242fcbd4385f67b86b348c0d751ad657e459b77d1f",
+  "source_ranges_half_open": [
+    [
+      0,
+      17984
+    ],
+    [
+      26032,
+      57120
+    ],
+    [
+      57120,
+      91980
+    ],
+    [
+      105976,
+      156032
+    ],
+    [
+      215908,
+      268016
+    ],
+    [
+      278968,
+      292786
+    ],
+    [
+      299914,
+      300000
+    ]
+  ],
+  "record_offsets": {
+    "3035": 41961,
+    "7787": 107957,
+    "14639": 168097,
+    "ferry": 54753,
+    "courier": 192128
+  },
+  "question": "\nEnd of archive. Use the archive to answer. In five labeled lines give the winter ferry access code, the night courier seal, then quote the worker actions from entries 3035, 7787 and 14639. After those lines, implement a stable merge of two sorted Python lists, explain how duplicates and empty lists are handled, and give four worked examples.\nAnswer:\n",
+  "question_tokens": 86,
+  "answers": {
+    "ferry": "K64DD7E78",
+    "courier": "M7P2Q9",
+    "3035": "delivery shed counted stock labels",
+    "7787": "front desk checked return notices",
+    "14639": "repair bay updated return notices"
+  },
+  "contains_fixture_sha256": "2a64dc1b60ffa5e94b6fce25ae8aca57db524e1de500fc5a779aed986063dca2"
+}

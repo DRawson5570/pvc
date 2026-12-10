@@ -1,0 +1,106 @@
+2026-12-09T19:42:03-05:00
+Tesla M40, 5816 MiB
+== binaries
+1dfaad3918364a7c37abea9977f1b0ec2ff916a468f5c224f0b6f7143545075b  ~/pvc-release-build-20261209/r5/cpu/bin/libggml-base.so.0
+1dfaad3918364a7c37abea9977f1b0ec2ff916a468f5c224f0b6f7143545075b  ~/pvc-release-build-20261209/r5/cpu/bin/libggml-base.so.0.22.0
+fc26ab8df1292b5479a4d9a28e948a48dcd0ccd5ee0388c50c5beff07fc2ee49  ~/pvc-release-build-20261209/r5/cpu/bin/libggml-cpu.so.0
+fc26ab8df1292b5479a4d9a28e948a48dcd0ccd5ee0388c50c5beff07fc2ee49  ~/pvc-release-build-20261209/r5/cpu/bin/libggml-cpu.so.0.22.0
+865d5e6dd4045ec9c7e3649f231e0ff9fa35511a61c4b063ed922b910d4492aa  ~/pvc-release-build-20261209/r5/cpu/bin/libggml.so.0
+865d5e6dd4045ec9c7e3649f231e0ff9fa35511a61c4b063ed922b910d4492aa  ~/pvc-release-build-20261209/r5/cpu/bin/libggml.so.0.22.0
+72150a6998654b20463e217f6def1cb507d642d50976cc210ee7f7b795e3f0a6  ~/pvc-release-build-20261209/r5/cpu/bin/libllama-common.so.0
+72150a6998654b20463e217f6def1cb507d642d50976cc210ee7f7b795e3f0a6  ~/pvc-release-build-20261209/r5/cpu/bin/libllama-common.so.0.3.0
+0d3a9e79893a7ec6726225d4465b7241e8eb222a4bb559f0deb981636d498666  ~/pvc-release-build-20261209/r5/cpu/bin/libllama.so.0
+0d3a9e79893a7ec6726225d4465b7241e8eb222a4bb559f0deb981636d498666  ~/pvc-release-build-20261209/r5/cpu/bin/libllama.so.0.3.0
+18cf7456d51939e4ab539f1cad9b1459621d68334c75b8f7fe1285ec6ef3fe54  ~/pvc-release-build-20261209/r5/cpu/bin/libmtmd.so.0
+18cf7456d51939e4ab539f1cad9b1459621d68334c75b8f7fe1285ec6ef3fe54  ~/pvc-release-build-20261209/r5/cpu/bin/libmtmd.so.0.3.0
+2ff3b502773913f527d1f911f24b853c8c9b397660a7e165f7d9e702c6dc5f1d  ~/pvc-release-build-20261209/r5/cpu/bin/llama-server
+1dfaad3918364a7c37abea9977f1b0ec2ff916a468f5c224f0b6f7143545075b  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-base.so.0
+1dfaad3918364a7c37abea9977f1b0ec2ff916a468f5c224f0b6f7143545075b  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-base.so.0.22.0
+565ef785473ecddbb6a2441cf4c3d7f3a2b336318da17e00f10312587a750cc1  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-cpu.so.0
+565ef785473ecddbb6a2441cf4c3d7f3a2b336318da17e00f10312587a750cc1  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-cpu.so.0.22.0
+2abd0bcf148e296742b54d57dfe2aef2e32c1d409314f5b7b0374332f0d2d47e  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-cuda.so.0
+2abd0bcf148e296742b54d57dfe2aef2e32c1d409314f5b7b0374332f0d2d47e  ~/pvc-release-build-20261209/r5/cuda/bin/libggml-cuda.so.0.22.0
+43301e2e9171ca2b5d6047760be34879e3158309d296533caecabcaf59eb031f  ~/pvc-release-build-20261209/r5/cuda/bin/libggml.so.0
+43301e2e9171ca2b5d6047760be34879e3158309d296533caecabcaf59eb031f  ~/pvc-release-build-20261209/r5/cuda/bin/libggml.so.0.22.0
+32214ba324be72f36bbb81dc09f77d4a6f97e85b26d77e78ac0d278be045eae2  ~/pvc-release-build-20261209/r5/cuda/bin/libllama-common.so.0
+32214ba324be72f36bbb81dc09f77d4a6f97e85b26d77e78ac0d278be045eae2  ~/pvc-release-build-20261209/r5/cuda/bin/libllama-common.so.0.3.0
+431d66ba59155ac0778a87874661d6201b48cea248fdaf6261a15e55e15da98a  ~/pvc-release-build-20261209/r5/cuda/bin/libllama.so.0
+431d66ba59155ac0778a87874661d6201b48cea248fdaf6261a15e55e15da98a  ~/pvc-release-build-20261209/r5/cuda/bin/libllama.so.0.3.0
+cde0b5d94e3da5aa4ee1c07c04c32c896c3136834738264ab2d5f1160a678a82  ~/pvc-release-build-20261209/r5/cuda/bin/libmtmd.so.0
+cde0b5d94e3da5aa4ee1c07c04c32c896c3136834738264ab2d5f1160a678a82  ~/pvc-release-build-20261209/r5/cuda/bin/libmtmd.so.0.3.0
+99d3b77ea2bdcf1b6424404d2748fcb5e21f9ed3cb9f47dbdd7e45f55a5d19c1  ~/pvc-release-build-20261209/r5/cuda/bin/llama-server
+722e8bf2b487ee342c351dee2ed2c633f55b81f4d20e3233ac4e35c00a38368e  ~/pvc-release-build-20261209/r5/cuda/bin/test-backend-ops
+source (materialized from the published patches) commit 7102770ae03b6057d62639d98305fafbda05c1eb tree 8093f6713d18e13c55709bcdb76e606ececa7a35
+== GPU restart
+{"files_after_turn1": ["restart-check-1796863326.pvc", "restart-check-1796863326.pvc.last.tok"], "turn2_reply": "LILAC-20820", "answer_correct": true}
+  | 0.03.224.916 I slot   operator(): id  0 | task 0 | PVC loaded: 68 cells from ~/pvc-release-build-20261209/r5/gpu-store/restart-check-1796863326.pvc
+  | 0.03.277.430 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 97 prompt tokens, 65 left to decode
+  | 0.03.313.711 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+  | 0.06.599.031 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 65 suffix tokens decoded (saved re-encoding 32 of 97 prompt tokens)
+  | 0.07.890.329 I slot      release: id  0 | task 0 | PVC saved: 106 cells to ~/pvc-release-build-20261209/r5/gpu-store/restart-check-1796863326.pvc (save 0.15s, manifest 0.08s)
+gpu restart exit 0
+total 131608
+-rw------- 1 user user 68601140 Dec  9 19:42 restart-check-1796863326.pvc
+-rw------- 1 user user 66158944 Dec  9 19:42 restart-check-1796863326.pvc.last.tok
+== profile
+off-r0  code   n= 128   16.34 tok/s
+off-r0  prose  n= 128   17.05 tok/s
+off-r0  edit   n= 128   16.48 tok/s
+on-r0   code   n= 128   18.37 tok/s
+on-r0   prose  n= 128   18.39 tok/s
+on-r0   edit   n= 128   21.34 tok/s
+off-r1  code   n= 128   16.67 tok/s
+off-r1  prose  n= 128   17.60 tok/s
+off-r1  edit   n= 128   17.44 tok/s
+on-r1   code   n= 128   19.19 tok/s
+on-r1   prose  n= 128   19.71 tok/s
+on-r1   edit   n= 128   21.29 tok/s
+off-r2  code   n= 128   16.99 tok/s
+off-r2  prose  n= 128   17.13 tok/s
+off-r2  edit   n= 128   15.17 tok/s
+on-r2   code   n= 128   20.38 tok/s
+on-r2   prose  n= 128   19.93 tok/s
+on-r2   edit   n= 128   20.63 tok/s
+on-r0 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r0 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r0 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 code   tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 prose  tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 edit   tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 code   tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 prose  tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 edit   tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off code   median 16.67 tok/s over 3 runs: 16.34, 16.67, 16.99
+off prose  median 17.13 tok/s over 3 runs: 17.05, 17.13, 17.60
+off edit   median 16.48 tok/s over 3 runs: 15.17, 16.48, 17.44
+on  code   median 19.19 tok/s over 3 runs: 18.37, 19.19, 20.38
+on  prose  median 19.71 tok/s over 3 runs: 18.39, 19.71, 19.93
+on  edit   median 21.29 tok/s over 3 runs: 20.63, 21.29, 21.34
+VERDICT: IDENTICAL
+profile exit 0
+ops done
+== CPU restart
+{"files_after_turn1": ["restart-check-1796864071.pvc", "restart-check-1796864071.pvc.last.tok"], "turn2_reply": "LILAC-20820", "answer_correct": true}
+  | 0.02.282.900 I slot   operator(): id  0 | task 0 | PVC loaded: 69 cells from ~/pvc-release-build-20261209/r5/cpu-store/restart-check-1796864071.pvc
+  | 0.02.334.310 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 98 prompt tokens, 66 left to decode
+  | 0.02.359.608 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+  | 0.03.972.607 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 66 suffix tokens decoded (saved re-encoding 32 of 98 prompt tokens)
+  | 0.05.817.009 I slot      release: id  0 | task 0 | PVC saved: 107 cells to ~/pvc-release-build-20261209/r5/cpu-store/restart-check-1796864071.pvc (save 0.14s, manifest 0.23s)
+cpu restart exit 0
+total 131628
+-rw------- 1 user user 68624180 Dec  9 19:54 restart-check-1796864071.pvc
+-rw------- 1 user user 66158948 Dec  9 19:54 restart-check-1796864071.pvc.last.tok
+== CPU control, PVC on, one server
+'Your winter ferry booking reference is LILAC-20820 — have a wonderful trip!'
+'LILAC-20820'
+== CPU control, no session
+'Your winter ferry booking reference is LILAC-20820 — have a wonderful trip!'
+'LILAC-20820'
+2026-12-09T19:55:07-05:00
+RUNDONE

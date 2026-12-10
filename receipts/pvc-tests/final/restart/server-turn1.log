@@ -1,0 +1,24 @@
+0.00.006.795 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.007.176 W srv  llama_server: -----------------
+0.00.007.182 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.007.182 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.007.183 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.007.184 W srv  llama_server: -----------------
+0.00.008.736 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.03.004.664 I cmn          init: llama threadpool init, n_threads = 20
+0.25.517.774 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.25.535.617 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.25.535.715 I srv  llama_server: model loaded
+0.25.535.727 I srv  llama_server: listening on http://127.0.0.1:18961
+0.26.182.454 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.26.182.599 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.37.886.211 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     13, progress = 0.27, t =  11.70 s / 1.11 tokens per second
+0.50.088.629 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     32, progress = 0.67, t =  23.91 s / 1.34 tokens per second
+1.01.798.057 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     44, progress = 0.92, t =  35.62 s / 1.24 tokens per second
+1.27.982.534 I slot print_timing: id  0 | task 0 | prompt eval time =   46920.95 ms /    48 tokens (  977.52 ms per token,     1.02 tokens per second)
+1.27.982.548 I slot print_timing: id  0 | task 0 |        eval time =   14878.83 ms /    22 tokens (  708.52 ms per token,     1.41 tokens per second)
+1.27.982.550 I slot print_timing: id  0 | task 0 |       total time =   61799.78 ms /    70 tokens
+1.27.982.558 I slot print_timing: id  0 | task 0 |    graphs reused =         21
+1.27.982.731 I slot      release: id  0 | task 0 | stop processing: n_tokens = 69, truncated = 0
+1.28.909.686 I slot      release: id  0 | task 0 | PVC saved: 69 cells to ~/pvc-fix2-20261209/receipts/final/store-restart/restart-check-1796862463.pvc (save 0.70s, manifest 0.04s)
+1.28.909.820 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,24 @@
+{
+ "mode": "queue",
+ "generation": 200,
+ "seconds_generation_left_after_send": 21.4,
+ "pvc_requests": {
+  "first": {
+   "status": 200,
+   "seconds": 21.4,
+   "reply": "{}"
+  },
+  "third": {
+   "status": 200,
+   "seconds": 20.85,
+   "reply": "{}"
+  },
+  "second": {
+   "status": 200,
+   "seconds": 21.15,
+   "reply": "{}"
+  }
+ },
+ "health_after": 200,
+ "pass": true
+}

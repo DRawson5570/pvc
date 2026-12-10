@@ -1,0 +1,24 @@
+{
+ "mode": "queue",
+ "generation": 200,
+ "seconds_generation_left_after_send": 7.0,
+ "pvc_requests": {
+  "first": {
+   "status": 200,
+   "seconds": 7.03,
+   "reply": "{}"
+  },
+  "second": {
+   "status": -1,
+   "seconds": 240.1,
+   "reply": "TimeoutError('timed out')"
+  },
+  "third": {
+   "status": -1,
+   "seconds": 240.1,
+   "reply": "TimeoutError('timed out')"
+  }
+ },
+ "health_after": 200,
+ "pass": false
+}

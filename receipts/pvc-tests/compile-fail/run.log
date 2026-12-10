@@ -1,0 +1,87 @@
+2026-12-09T19:21:18-05:00
+== arm old (309334b + injection)
+   diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+   index f68a673..8f10388 100644
+   --- a/src/llama-context.cpp
+   +++ b/src/llama-context.cpp
+   @@ -6377,6 +6377,9 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+            pvc_clear();
+            return -1;
+        };
+   +    // TEST-ONLY FAULT INJECTION (throwaway build, never shipped): the first capture
+   +    // at a non-zero page offset reports that the page store could not be allocated.
+   +    { static int injected = 0; if (nc > 0 && pvc_offset > 0 && injected++ == 0) { return alloc_failed(0, total_n); } }
+    
+        // Flash attention changes the V cache layout (llama-model.cpp sets
+        // attn_v_trans = !flash_attn). The copy below reads whichever layout the
+server pid 3889137
+{
+ "first": [
+  500,
+  "{\"error\":{\"code\":500,\"message\":\"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory\",\"type\":\"server_error\"}}"
+ ],
+ "alive_after_first": true,
+ "health_after_first": "ConnectionResetError(104, 'Connection reset by peer')",
+ "second": [
+  -1,
+  "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+ ],
+ "alive_after_second": false,
+ "health_after_second": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+}
+./run-compile-fail.sh: line 9: 3889137 Aborted                 LLAMA_PVC_DIR=$R/store-$arm LLAMA_PVC_PREALLOC_CELLS=8192 LLAMA_PVC_CHUNK_SIZE=256 timeout 1500 $C/llama-server -m $M --host 127.0.0.1 --port $P -c 1024 -np 1 -t 20 > server-$arm.log 2>&1
+server exit 134
+0.00.006.165 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.36.515.695 E operator(): could not allocate the PVC page store (512 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.36.529.243 E slot   operator(): id  0 | task 0 | PVC chunk compile: the page store (512 cells) does not fit in memory
+0.36.529.284 I slot      release: id  0 | task 0 | stop processing: n_tokens = 0, truncated = 0
+~/pvc-fix2-20261209/src-inject-old/tools/server/server-context.cpp:232: GGML_ASSERT(!batch_rendered) failed
+~/pvc-fix2-20261209/inject-old/bin/libggml-base.so.0(ggml_abort+0x15b)[0x795fd33498cb]
+total 8
+drwx------ 2 user user 4096 Dec  9 19:21 .
+drwxrwxr-x 3 user user 4096 Dec  9 19:22 ..
+== arm new (493a750 + injection)
+   diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+   index 8f92e5c..dd75900 100644
+   --- a/src/llama-context.cpp
+   +++ b/src/llama-context.cpp
+   @@ -6482,6 +6482,9 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+            pvc_clear();
+            return -1;
+        };
+   +    // TEST-ONLY FAULT INJECTION (throwaway build, never shipped): the first capture
+   +    // at a non-zero page offset reports that the page store could not be allocated.
+   +    { static int injected = 0; if (nc > 0 && pvc_offset > 0 && injected++ == 0) { return alloc_failed(0, total_n); } }
+    
+        // Flash attention changes the V cache layout (llama-model.cpp sets
+        // attn_v_trans = !flash_attn). The copy below reads whichever layout the
+server pid 3890273
+{
+ "first": [
+  500,
+  "{\"error\":{\"code\":500,\"message\":\"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory\",\"type\":\"server_error\"}}"
+ ],
+ "alive_after_first": true,
+ "health_after_first": 200,
+ "second": [
+  200,
+  "{\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"K259-55\"}}],\"created\":1796862432,\"model\":\"~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf\",\"system_fingerprint\":\"b19-493a750\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":8,\"prompt_tokens\":3662,\"total_tokens\":3670,\"prompt_tokens_details\":{\"cached_tokens\":0}},\"id\":\"chatcmpl-x5D"
+ ],
+ "alive_after_second": true,
+ "health_after_second": 200
+}
+server exit 0
+0.00.008.879 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.42.204.791 E operator(): could not allocate the PVC page store (512 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.42.219.814 E slot   operator(): id  0 | task 0 | PVC chunk compile: the page store (512 cells) does not fit in memory
+0.42.220.037 I slot      release: id  0 | task 0 | stop processing: n_tokens = 0, truncated = 0
+5.12.304.400 I slot      release: id  0 | task 3 | stop processing: n_tokens = 263, truncated = 0
+5.13.443.053 I slot      release: id  0 | task 3 | PVC saved: 3669 cells to ~/pvc-fix2-20261209/receipts/compile-fail/store-new/compile-fail.pvc (save 1.00s, manifest 0.09s)
+total 276420
+drwx------ 2 user user      4096 Dec  9 19:27 .
+drwxrwxr-x 4 user user      4096 Dec  9 19:27 ..
+-rw------- 1 user user 150692660 Dec  9 19:27 compile-fail.pvc
+-rw------- 1 user user  66173268 Dec  9 19:27 compile-fail.pvc.last.tok
+-rw------- 1 user user  66172244 Dec  9 19:25 compile-fail.pvc.tok
+2026-12-09T19:27:15-05:00
+CFDONE

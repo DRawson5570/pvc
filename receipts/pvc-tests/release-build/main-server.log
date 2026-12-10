@@ -1,0 +1,116 @@
+0.00.004.554 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.004.815 W srv  llama_server: -----------------
+0.00.004.819 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.004.819 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.004.820 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.004.820 W srv  llama_server: -----------------
+0.00.006.207 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.839.113 I cmn          init: llama threadpool init, n_threads = 20
+0.02.469.203 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.479.516 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.02.479.589 I srv  llama_server: model loaded
+0.02.479.594 I srv  llama_server: listening on http://127.0.0.1:18962
+0.03.163.143 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.03.163.864 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.03.164.475 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.03.165.101 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.03.169.269 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.03.169.423 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0
+0.04.976.382 I slot print_timing: id  0 | task 4 | prompt eval time =    1445.46 ms /    26 tokens (   55.59 ms per token,    17.99 tokens per second)
+0.04.976.394 I slot print_timing: id  0 | task 4 |        eval time =     361.36 ms /     4 tokens (  120.45 ms per token,     8.30 tokens per second)
+0.04.976.396 I slot print_timing: id  0 | task 4 |       total time =    1806.82 ms /    30 tokens
+0.04.976.401 I slot print_timing: id  0 | task 4 |    graphs reused =          3
+0.04.976.475 I slot      release: id  0 | task 4 | stop processing: n_tokens = 29, truncated = 0
+0.05.375.248 I slot      release: id  0 | task 4 | PVC saved: 29 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/paths-check-1796864328.pvc (save 0.12s, manifest 0.06s)
+0.08.016.330 E srv    send_error: task id = 14, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.016.371 W srv          stop: cancel task, id_task = 14
+0.08.017.483 E srv    send_error: task id = 16, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.017.516 W srv          stop: cancel task, id_task = 16
+0.08.018.339 E srv    send_error: task id = 18, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.018.370 W srv          stop: cancel task, id_task = 18
+0.08.019.121 E srv    send_error: task id = 20, error: the page would hold 2000000000 cells; it must be at least pvc_offset + the span, at least 1 and at most 8221 (the page's bound, or the context size while no page store exists)
+0.08.019.146 W srv          stop: cancel task, id_task = 20
+0.08.019.860 E srv    send_error: task id = 22, error: the span (100000 cells) is larger than the context (4096)
+0.08.019.890 W srv          stop: cancel task, id_task = 22
+0.08.020.721 E srv    send_error: task id = 24, error: pvc_offset (5000) is past the end of the page (29 cells)
+0.08.020.756 W srv          stop: cancel task, id_task = 24
+0.08.021.591 W srv    operator(): got exception: {"error":{"code":400,"message":"argument 'start' must be an integer","type":"invalid_request_error"}}
+0.08.022.291 W srv    operator(): got exception: {"error":{"code":400,"message":"missing integer argument 'start'","type":"invalid_request_error"}}
+0.08.023.029 E srv    send_error: task id = 26, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.023.060 W srv          stop: cancel task, id_task = 26
+0.08.023.857 E srv    send_error: task id = 28, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.023.888 W srv          stop: cancel task, id_task = 28
+0.08.024.684 E srv    send_error: task id = 30, error: start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start
+0.08.024.715 W srv          stop: cancel task, id_task = 30
+0.08.025.513 E srv    send_error: task id = 32, error: the span (99999999 cells) is larger than the context (4096)
+0.08.025.544 W srv          stop: cancel task, id_task = 32
+0.08.026.298 W srv    operator(): got exception: {"error":{"code":400,"message":"the request body must be a JSON object","type":"invalid_request_error"}}
+0.08.026.958 W srv    operator(): got exception: {"error":{"code":400,"message":"name must not end in .tok, .tmp or .d<number> (those are a session's side files)","type":"invalid_request_error"}}
+0.08.027.592 W srv    operator(): got exception: {"error":{"code":400,"message":"name must not end in .tok, .tmp or .d<number> (those are a session's side files)","type":"invalid_request_error"}}
+0.08.028.217 W srv    operator(): got exception: {"error":{"code":400,"message":"name must not end in .tok, .tmp or .d<number> (those are a session's side files)","type":"invalid_request_error"}}
+0.08.028.859 W srv    operator(): got exception: {"error":{"code":400,"message":"name must not end in .tok, .tmp or .d<number> (those are a session's side files)","type":"invalid_request_error"}}
+0.08.029.490 W srv    operator(): got exception: {"error":{"code":400,"message":"name must not end in .tok, .tmp or .d<number> (those are a session's side files)","type":"invalid_request_error"}}
+0.08.159.788 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.390 (> 0.100 thold), f_keep = 0.552
+0.08.159.887 I slot launch_slot_: id  0 | task 37 | processing task, is_child = 0
+0.11.165.710 I slot print_timing: id  0 | task 37 | prompt eval time =    1337.43 ms /    28 tokens (   47.77 ms per token,    20.94 tokens per second)
+0.11.165.724 I slot print_timing: id  0 | task 37 |        eval time =    1663.90 ms /    16 tokens (  110.93 ms per token,     9.01 tokens per second)
+0.11.165.725 I slot print_timing: id  0 | task 37 |       total time =    3001.33 ms /    44 tokens
+0.11.165.727 I slot print_timing: id  0 | task 37 |    graphs reused =         18
+0.11.165.781 I slot      release: id  0 | task 37 | stop processing: n_tokens = 56, truncated = 0
+0.11.478.577 I slot      release: id  0 | task 37 | PVC saved: 56 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/real-page.pvc (save 0.12s, manifest 0.06s)
+0.13.084.362 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.457 (> 0.100 thold), f_keep = 0.286
+0.13.331.232 I slot launch_slot_: id  0 | task 56 | processing task, is_child = 0
+0.13.331.434 E llama_pvc_load: page file ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-trunc.pvc is malformed: the recurrent-state block runs past the end of the file; not loading it
+0.13.340.237 W slot   operator(): id  0 | task 56 | PVC page ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-trunc.pvc could not be loaded (rc=-3, see the error above); this turn runs without it
+0.16.283.313 I slot print_timing: id  0 | task 56 | prompt eval time =    1160.16 ms /    22 tokens (   52.73 ms per token,    18.96 tokens per second)
+0.16.283.330 I slot print_timing: id  0 | task 56 |        eval time =    1782.88 ms /    16 tokens (  118.86 ms per token,     8.41 tokens per second)
+0.16.283.333 I slot print_timing: id  0 | task 56 |       total time =    2943.03 ms /    38 tokens
+0.16.283.344 I slot print_timing: id  0 | task 56 |    graphs reused =         32
+0.16.283.404 I slot      release: id  0 | task 56 | stop processing: n_tokens = 50, truncated = 0
+0.16.641.995 I slot      release: id  0 | task 56 | PVC saved: 50 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-trunc.pvc (save 0.17s, manifest 0.04s)
+0.18.447.995 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.700
+0.18.448.088 I slot launch_slot_: id  0 | task 75 | processing task, is_child = 0
+0.18.448.179 E llama_pvc_load: page file ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-huge.pvc is malformed: a K block runs past the end of the file; not loading it
+0.18.448.212 W slot   operator(): id  0 | task 75 | PVC page ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-huge.pvc could not be loaded (rc=-3, see the error above); this turn runs without it
+0.20.411.010 I slot print_timing: id  0 | task 75 | prompt eval time =     264.27 ms /     4 tokens (   66.07 ms per token,    15.14 tokens per second)
+0.20.411.020 I slot print_timing: id  0 | task 75 |        eval time =    1698.49 ms /    16 tokens (  113.23 ms per token,     8.83 tokens per second)
+0.20.411.022 I slot print_timing: id  0 | task 75 |       total time =    1962.76 ms /    20 tokens
+0.20.411.024 I slot print_timing: id  0 | task 75 |    graphs reused =         46
+0.20.411.139 I slot      release: id  0 | task 75 | stop processing: n_tokens = 50, truncated = 0
+0.20.657.063 I slot      release: id  0 | task 75 | PVC saved: 50 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-huge.pvc (save 0.13s, manifest 0.04s)
+0.22.700.185 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.700
+0.22.700.290 I slot launch_slot_: id  0 | task 92 | processing task, is_child = 0
+0.22.700.483 E llama_pvc_load: page file ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-ncells-huge.pvc is malformed: the cell count is larger than its K blocks can hold; not loading it
+0.22.700.515 W slot   operator(): id  0 | task 92 | PVC page ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-ncells-huge.pvc could not be loaded (rc=-3, see the error above); this turn runs without it
+0.24.624.550 I slot print_timing: id  0 | task 92 | prompt eval time =     253.51 ms /     4 tokens (   63.38 ms per token,    15.78 tokens per second)
+0.24.624.560 I slot print_timing: id  0 | task 92 |        eval time =    1670.47 ms /    16 tokens (  111.36 ms per token,     8.98 tokens per second)
+0.24.624.562 I slot print_timing: id  0 | task 92 |       total time =    1923.98 ms /    20 tokens
+0.24.624.564 I slot print_timing: id  0 | task 92 |    graphs reused =         60
+0.24.624.658 I slot      release: id  0 | task 92 | stop processing: n_tokens = 50, truncated = 0
+0.24.918.473 I slot      release: id  0 | task 92 | PVC saved: 50 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-ncells-huge.pvc (save 0.17s, manifest 0.04s)
+0.26.925.781 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.700
+0.26.925.881 I slot launch_slot_: id  0 | task 109 | processing task, is_child = 0
+0.26.925.978 E llama_pvc_load: page file ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-short.pvc is malformed: a V block runs past the end of the file; not loading it
+0.26.926.009 W slot   operator(): id  0 | task 109 | PVC page ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-short.pvc could not be loaded (rc=-3, see the error above); this turn runs without it
+0.30.514.499 I slot print_timing: id  0 | task 109 | prompt eval time =    1884.33 ms /     4 tokens (  471.08 ms per token,     2.12 tokens per second)
+0.30.514.509 I slot print_timing: id  0 | task 109 |        eval time =    1704.12 ms /    16 tokens (  113.61 ms per token,     8.80 tokens per second)
+0.30.514.512 I slot print_timing: id  0 | task 109 |       total time =    3588.46 ms /    20 tokens
+0.30.514.514 I slot print_timing: id  0 | task 109 |    graphs reused =         74
+0.30.514.650 I slot      release: id  0 | task 109 | stop processing: n_tokens = 50, truncated = 0
+0.30.802.081 I slot      release: id  0 | task 109 | PVC saved: 50 cells to ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/bad-klen-short.pvc (save 0.13s, manifest 0.04s)
+0.32.743.264 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.552 (> 0.100 thold), f_keep = 0.320
+0.32.913.132 I slot launch_slot_: id  0 | task 126 | processing task, is_child = 0
+0.34.415.184 I slot print_timing: id  0 | task 126 | prompt eval time =     921.02 ms /    19 tokens (   48.47 ms per token,    20.63 tokens per second)
+0.34.415.197 I slot print_timing: id  0 | task 126 |        eval time =     578.11 ms /     6 tokens (  115.62 ms per token,     8.65 tokens per second)
+0.34.415.200 I slot print_timing: id  0 | task 126 |       total time =    1499.13 ms /    25 tokens
+0.34.415.202 I slot print_timing: id  0 | task 126 |    graphs reused =         78
+0.34.415.253 I slot      release: id  0 | task 126 | stop processing: n_tokens = 34, truncated = 0
+0.34.688.956 E srv  pvc_sidecar_: PVC save failed: cannot create ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/sym-test.pvc.last.tok: Too many levels of symbolic links
+0.34.689.027 E slot      release: id  0 | task 126 | PVC save failed for ~/pvc-release-build-20261209/r5/pvc-tests/out/store-main/sym-test.pvc: the page was written but a sidecar file was not (see the error above)
+0.37.999.500 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.008.776 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.017.957 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.027.265 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.036.624 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.045.805 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.38.059.466 I srv    operator(): operator(): cleaning up before exit...

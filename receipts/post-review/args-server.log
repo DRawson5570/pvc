@@ -1,0 +1,33 @@
+0.00.005.552 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.005.799 W srv  llama_server: -----------------
+0.00.005.802 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.005.803 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.005.803 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.005.804 W srv  llama_server: -----------------
+0.00.007.201 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.02.938.603 I cmn          init: llama threadpool init, n_threads = 20
+0.24.673.352 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.24.683.593 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.24.683.674 I srv  llama_server: model loaded
+0.24.683.691 I srv  llama_server: listening on http://127.0.0.1:18981
+0.25.685.118 E srv    send_error: task id = 0, error: start (-1) must be between 0 and 2147483647
+0.25.685.166 W srv          stop: cancel task, id_task = 0
+0.25.686.451 E srv    send_error: task id = 2, error: end (9223372036854775807) must be between 0 and 2147483647
+0.25.686.477 W srv          stop: cancel task, id_task = 2
+0.25.687.449 E srv    send_error: task id = 4, error: start (2147483648) must be between 0 and 2147483647
+0.25.687.475 W srv          stop: cancel task, id_task = 4
+0.25.688.388 E srv    send_error: task id = 6, error: pvc_offset (9223372036854775807) must be between 0 and 2147483647
+0.25.688.419 W srv          stop: cancel task, id_task = 6
+0.25.689.295 E srv    send_error: task id = 8, error: total_n (9223372036854775807) must be between 0 and 2147483647
+0.25.689.324 W srv          stop: cancel task, id_task = 8
+0.25.690.207 E srv    send_error: task id = 10, error: start (-9223372036854775808) must be between 0 and 2147483647
+0.25.690.229 W srv          stop: cancel task, id_task = 10
+0.25.691.122 E srv    send_error: task id = 12, error: n_decoded (9223372036854775807) must be between 0 and 2147483647
+0.25.691.148 W srv          stop: cancel task, id_task = 12
+0.25.692.030 E srv    send_error: task id = 14, error: gen_start (9223372036854775807) must be between 0 and 2147483647
+0.25.692.061 W srv          stop: cancel task, id_task = 14
+0.25.692.931 E srv    send_error: task id = 16, error: pvc_offset (9223372036854775805) must be between 0 and 2147483647
+0.25.692.958 W srv          stop: cancel task, id_task = 16
+0.25.693.836 E srv    send_error: task id = 18, error: gen_start (-9223372036854775808) must be between 0 and 2147483647
+0.25.693.859 W srv          stop: cancel task, id_task = 18
+0.25.713.347 I srv    operator(): operator(): cleaning up before exit...

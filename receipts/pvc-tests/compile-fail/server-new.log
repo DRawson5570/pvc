@@ -1,0 +1,31 @@
+0.00.006.971 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.007.292 W srv  llama_server: -----------------
+0.00.007.298 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.007.298 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.007.299 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.007.300 W srv  llama_server: -----------------
+0.00.008.879 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.02.100.928 I cmn          init: llama threadpool init, n_threads = 20
+0.14.255.591 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 1024, kv_unified = 'false'
+0.14.274.323 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.14.274.433 I srv  llama_server: model loaded
+0.14.274.446 I srv  llama_server: listening on http://127.0.0.1:18972
+0.14.397.298 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.14.397.473 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.42.204.791 E operator(): could not allocate the PVC page store (512 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.42.219.814 E slot   operator(): id  0 | task 0 | PVC chunk compile: the page store (512 cells) does not fit in memory
+0.42.219.823 E srv    send_error: task id = 0, error: PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory
+0.42.219.959 W srv          stop: cancel task, id_task = 0
+0.42.220.037 I slot      release: id  0 | task 0 | stop processing: n_tokens = 0, truncated = 0
+0.44.227.288 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 130298345420
+0.44.227.466 I slot launch_slot_: id  0 | task 3 | processing task, is_child = 0
+3.27.008.773 I slot   operator(): id  0 | task 3 | PVC input compiled: 3406 tokens to PVC (3406 cells), 256 kept in cache
+3.27.008.800 I slot   operator(): id  0 | task 3 | PVC turn phases: sidecar 0.00s, ssm_restore 0.00s, compile 162.78s (decode 161.60s, capture 0.94s)
+5.12.303.887 I slot print_timing: id  0 | task 3 | prompt eval time =  187817.24 ms /   256 tokens (  733.66 ms per token,     1.36 tokens per second)
+5.12.303.897 I slot print_timing: id  0 | task 3 |        eval time =   80259.06 ms /     8 tokens (11465.58 ms per token,     0.09 tokens per second)
+5.12.303.899 I slot print_timing: id  0 | task 3 |       total time =  268076.31 ms /   264 tokens
+5.12.303.912 I slot print_timing: id  0 | task 3 |    graphs reused =          7
+5.12.304.400 I slot      release: id  0 | task 3 | stop processing: n_tokens = 263, truncated = 0
+5.13.443.053 I slot      release: id  0 | task 3 | PVC saved: 3669 cells to ~/pvc-fix2-20261209/receipts/compile-fail/store-new/compile-fail.pvc (save 1.00s, manifest 0.09s)
+5.14.331.973 I srv    operator(): operator(): cleaning up before exit...
+5.14.334.477 W ~llama_context:        CPU compute buffer size of 145.3037 MiB, does not match expectation of 133.5645 MiB

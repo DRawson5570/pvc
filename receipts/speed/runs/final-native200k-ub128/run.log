@@ -1,0 +1,4 @@
+=== 21:31:36 200k A1 load: 18.13 9.78 8.58 gpu: 568 MiB, 0 %
+=== 22:03:52 200k A1 exit 0 load mean 9.7 samples-with-ffmpeg 134 samples-with-browser 322 of 382
+=== 22:03:52 200k A3 load: 5.85 5.71 8.17 gpu: 568 MiB, 78 %
+=== 22:03:59 200k A3 exit 0 load mean 6.1 samples-with-ffmpeg 0 samples-with-browser 2 of 2

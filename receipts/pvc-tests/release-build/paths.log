@@ -1,0 +1,14 @@
+PASS  session_id '../escape' refused  HTTP 400
+PASS  session_id '.hidden' refused  HTTP 400
+PASS  session_id 'a/b' refused  HTTP 400
+PASS  session_id 'xxxxxxxxxxxxxxxxxxxx' refused  HTTP 400
+PASS  /pvc/save {'path': '/tmp/pvc-path-check.pvc'} refused  HTTP 400
+PASS  /pvc/save {'name': '../escape'} refused  HTTP 400
+PASS  /pvc/save {'name': ''} refused  HTTP 400
+PASS  /pvc/load with a path refused  HTTP 400
+PASS  session_id 'paths-check-1796864328' accepted  HTTP 200
+PASS  its page is inside the store  paths-check-1796864328.pvc
+PASS  /pvc/save by name  HTTP 200 {'n_cells': 29}
+PASS  /pvc/load by name  HTTP 200 {'loaded': 29}
+PASS  no other new files outside the expected names  paths-check-1796864328-copy.pvc, paths-check-1796864328.pvc, paths-check-1796864328.pvc.last.tok
+ALL PASS

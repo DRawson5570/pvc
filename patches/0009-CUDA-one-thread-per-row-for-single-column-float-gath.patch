@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Sun, 6 Dec 2026 14:35:49 -0500
+Subject: [PATCH 09/18] CUDA: one thread per row for single-column float
+ gathers
+
+The generic float get_rows kernel gives each output row a thread block and
+lets its threads share the columns. For a contiguous single-column f32
+table with a 1-D int32 index vector (the Qwen4 sparse-attention indexer
+expands one score per block of cells into cell positions this way) only
+one thread per block does any work. Give each output row its own thread
+instead. Every thread does the same indexed copy, duplicate and unsorted
+ids included; other shapes, strides and types keep the original path.
+
+Bit-identical: a kernel test compares every returned 32-bit word with the
+indexed source word (duplicates, NaN, infinities, signed zero, unaligned
+and large row counts).
+---
+ ggml/src/ggml-cuda/getrows.cu | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
+index 6b36b8f..34b8adb 100644
+--- a/ggml/src/ggml-cuda/getrows.cu
++++ b/ggml/src/ggml-cuda/getrows.cu
+@@ -410,12 +410,34 @@ static void ggml_cuda_get_rows_switch_src0_type(
+     }
+ }
+ 
++// One scalar per row: adjacent lanes read adjacent indices and write adjacent
++// outputs. Keep the caller's row IDs, including repetitions, in their exact order.
++static __global__ void k_get_rows_scalar_f32(const float * source, const int32_t * ids,
++                                             float * output, int64_t count) {
++    ggml_cuda_pdl_lc();
++    ggml_cuda_pdl_sync();
++    const int64_t row = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
++    if (row < count) {
++        output[row] = source[ids[row]];
++    }
++}
++
+ void get_rows_cuda(
+         const void * src0_d, ggml_type src0_type, const int32_t * src1_d, void * dst_d, ggml_type dst_type,
+         int64_t ne00, size_t nb01, size_t nb02, size_t nb03,
+         int64_t ne10, int64_t ne11, int64_t ne12, size_t nb10, size_t nb11, size_t nb12,
+         size_t nb1, size_t nb2, size_t nb3,
+         cudaStream_t stream) {
++    if (src0_type == GGML_TYPE_F32 && dst_type == GGML_TYPE_F32 &&
++            ne00 == 1 && ne11 == 1 && ne12 == 1 && nb01 == sizeof(float) &&
++            nb10 == sizeof(int32_t) && nb1 == sizeof(float) && ne10 > 0 &&
++            ne10 <= std::numeric_limits<int32_t>::max()) {
++        const dim3 grid((ne10 + CUDA_GET_ROWS_BLOCK_SIZE - 1) / CUDA_GET_ROWS_BLOCK_SIZE);
++        const ggml_cuda_kernel_launch_params launch_params = {grid, dim3(CUDA_GET_ROWS_BLOCK_SIZE), 0, stream};
++        ggml_cuda_kernel_launch(k_get_rows_scalar_f32, launch_params,
++            (const float *) src0_d, src1_d, (float *) dst_d, ne10);
++        return;
++    }
+     switch (dst_type) {
+         case GGML_TYPE_F32:
+             ggml_cuda_get_rows_switch_src0_type(src0_d, src0_type, src1_d, (float *) dst_d,

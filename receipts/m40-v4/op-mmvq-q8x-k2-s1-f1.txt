@@ -1,0 +1,21 @@
+q8_0 ncols=2048 nrows=8192 ch=0/0 glu=0 hash=d920912865178f0b us=88.5 weightGBs=202 rerun=ok  # attn_qkv / attn_q
+q8_0 ncols=2048 nrows=4096 ch=0/0 glu=0 hash=2ea61e92699d9a84 us=54.5 weightGBs=164 rerun=ok  # attn_gate (z)
+q8_0 ncols=4096 nrows=2048 ch=0/0 glu=0 hash=d8ab6db0af03e3ba us=56.2 weightGBs=159 rerun=ok  # ssm_out / attn_output
+q8_0 ncols=2048 nrows=512 ch=0/0 glu=0 hash=d0ffc7745f26e6a9 us=20.8 weightGBs=54 rerun=ok  # attn_k / attn_v
+q8_0 ncols=2048 nrows=512 ch=0/0 glu=1 hash=498cbed04fa31694 us=27.4 weightGBs=81 rerun=ok  # shexp gate+up+swiglu (fused)
+q8_0 ncols=512 nrows=2048 ch=0/0 glu=0 hash=9c35b66846023b96 us=22.3 weightGBs=50 rerun=ok  # shexp down
+q8_0 ncols=2048 nrows=248320 ch=0/0 glu=0 hash=695d8cb777ba83ec us=2073.4 weightGBs=261 rerun=ok  # output head
+q8_0 ncols=2048 nrows=12288 ch=0/0 glu=0 hash=8891b5c34d70edef us=121.8 weightGBs=219 rerun=ok  # qkv_gate whole
+q8_0 ncols=2048 nrows=512 ch=256/8 glu=0 hash=18c471e3c1dbe8f2 us=54.4 weightGBs=164 rerun=ok  # exp up (id)
+q8_0 ncols=2048 nrows=512 ch=256/8 glu=1 hash=8aa21be343a1e462 us=121.4 weightGBs=147 rerun=ok  # exp gate+up+swiglu (id, fused)
+q8_0 ncols=512 nrows=2048 ch=256/8 glu=0 hash=2ba9d0a4b81c178b us=71.5 weightGBs=125 rerun=ok  # exp down (id)
+q8_0 ncols=3072 nrows=1000 ch=0/0 glu=0 hash=50d3f8a7de1bef3a us=33.6 weightGBs=97 rerun=ok  # staged, odd rows
+q8_0 ncols=2048 nrows=2050 ch=0/0 glu=0 hash=58ad7b27d6b0809e us=43.0 weightGBs=104 rerun=ok  # staged, rows%4!=0
+q8_0 ncols=8192 nrows=1024 ch=0/0 glu=0 hash=b90f67dff252f3f1 us=57.6 weightGBs=155 rerun=ok  # staged, 8 trips
+q8_0 ncols=1024 nrows=4100 ch=0/0 glu=0 hash=e15173e95533fee4 us=38.6 weightGBs=116 rerun=ok  # staged, 1 trip
+q8_0 ncols=256 nrows=1000 ch=0/0 glu=0 hash=7cbe28e799913cb3 us=20.0 weightGBs=14 rerun=ok  # staged, 1 run/row
+q8_0 ncols=2080 nrows=100 ch=0/0 glu=0 hash=46d56f558b7c04fc us=19.3 weightGBs=11 rerun=ok  # fallback: 65 blocks
+q8_0 ncols=4128 nrows=300 ch=0/0 glu=0 hash=5390a668f5e19e13 us=24.2 weightGBs=54 rerun=ok  # fallback: 129 blocks
+q8_0 ncols=800 nrows=700 ch=16/4 glu=0 hash=95ccd84c223baf78 us=28.5 weightGBs=84 rerun=ok  # fallback: id, 25 blocks
+q8_0 ncols=4096 nrows=1024 ch=64/4 glu=0 hash=49c7cc1cdccc6db0 us=99.4 weightGBs=179 rerun=ok  # id 64/4
+total 3.08 ms

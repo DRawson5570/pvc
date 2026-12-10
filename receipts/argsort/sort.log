@@ -1,0 +1,9 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 12202 MiB):
+  Device 0: Tesla M40, compute capability 5.2, VMM: yes, VRAM: 12202 MiB
+ggml_cuda_graph_set_enabled: disabling CUDA graphs due to GPU architecture
+ggml_cuda_graph_set_enabled: disabling CUDA graphs due to GPU architecture
+ggml_cuda_graph_set_enabled: disabling CUDA graphs due to GPU architecture
+verified gpu=0 width=4096 rows=1 selected=2051
+verified gpu=0 width=4096 rows=3 selected=2051
+verified gpu=0 width=196864 rows=1 selected=2051
+verified gpu=0 width=196864 rows=3 selected=2051

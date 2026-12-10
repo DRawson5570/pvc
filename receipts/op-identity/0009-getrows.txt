@@ -1,0 +1,81 @@
+# B5 receipt: patch 0009 (CUDA: one thread per row for single-column float gathers), no switch
+# date: 2026-12-09T17:11:19-05:00  host: host  GPU: Tesla M40, 5.2, 580.196.07
+# CUDA: Cuda compilation tools, release 11.8, V11.8.89
+claim: byte-equal to stock; stock = the same tree with only 0009 reverted
+
+## binaries and arms
+series: review-base 66cfbcd (tree 87b37dde8c699828458af1c2d1b510927a3c10bc) = the 18 release patches on upstream cc83d7b4
+build: cmake -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=52 -DCMAKE_CUDA_HOST_COMPILER=g++-11 -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release; make -j16 ggml (see build.log)
+  lib set full tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+  lib set no0009 tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee libggml-cuda sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+  lib set no0010 tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3 libggml-cuda sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+  lib set no0011 tree 5d8a45fb799bc7a2894c330b2d8346c8dbabdd2f libggml-cuda sha256 bfef8b4286fb3dd9627615aec92af24a389ac22d9d564170a37c7c7a79998345
+  lib set full-again tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 4b187ea34d9b7d41bdd16c1e7a3677b6c780f63a83a7bac770db8443ef00dbcd
+harness source sha256:
+  60ce3f453adf34d66e489217b91bc72fb71c7da797a139ad6ba180e96dbfb877  harness/getrows_hash.cpp
+
+arm stock: env [none]  lib set: no0009 (source tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/no0009/libggml-cuda.so.0  sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/no0009:/usr/local/cuda-11.8/lib64 ~/pvc-b5-20261209/bin/getrows_hash
+    nvprof run (REPS=1) vs plain run: SAME
+arm patched: env [none]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 ~/pvc-b5-20261209/bin/getrows_hash
+    nvprof run (REPS=1) vs plain run: SAME
+
+## kernels that ran (nvprof --print-gpu-trace, one REPS=1 run per arm; per case when segments = case lines)
+### arm stock
+whole-run kernels (launches):
+       1  k_get_rows_float<__half, float>
+      12  k_get_rows_float<float, float>
+segments: 13; case lines: 13
+case   0: k_get_rows_float<float, float> x1
+case   1: k_get_rows_float<float, float> x1
+case   2: k_get_rows_float<float, float> x1
+case   3: k_get_rows_float<float, float> x1
+case   4: k_get_rows_float<float, float> x1
+case   5: k_get_rows_float<float, float> x1
+case   6: k_get_rows_float<float, float> x1
+case   7: k_get_rows_float<float, float> x1
+case   8: k_get_rows_float<float, float> x1
+case   9: k_get_rows_float<float, float> x1
+case  10: k_get_rows_float<float, float> x1
+case  11: k_get_rows_float<float, float> x1
+case  12: k_get_rows_float<__half, float> x1
+### arm patched
+whole-run kernels (launches):
+       1  k_get_rows_float<__half, float>
+       3  k_get_rows_float<float, float>
+       9  k_get_rows_scalar_f32
+segments: 13; case lines: 13
+case   0: k_get_rows_scalar_f32 x1
+case   1: k_get_rows_scalar_f32 x1
+case   2: k_get_rows_scalar_f32 x1
+case   3: k_get_rows_scalar_f32 x1
+case   4: k_get_rows_scalar_f32 x1
+case   5: k_get_rows_scalar_f32 x1
+case   6: k_get_rows_scalar_f32 x1
+case   7: k_get_rows_scalar_f32 x1
+case   8: k_get_rows_scalar_f32 x1
+case   9: k_get_rows_float<float, float> x1
+case  10: k_get_rows_float<float, float> x1
+case  11: k_get_rows_float<float, float> x1
+case  12: k_get_rows_float<__half, float> x1
+
+## per-case output hashes
+  #  case (hash and timing fields removed)                                                                 stock              patched            verdict
+  0  case=00 type=f32 count=1 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col contigu  315446a086a23133   315446a086a23133   SAME
+  1  case=01 type=f32 count=31 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col contig  c14625cdafc32e15   c14625cdafc32e15   SAME
+  2  case=02 type=f32 count=255 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col conti  39ea357ee2cb1f84   39ea357ee2cb1f84   SAME
+  3  case=03 type=f32 count=256 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col conti  d7d7fd755ce0ddac   d7d7fd755ce0ddac   SAME
+  4  case=04 type=f32 count=257 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col conti  fa3a90cbf07b78d9   fa3a90cbf07b78d9   SAME
+  5  case=05 type=f32 count=4097 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col cont  ba1a0c28ff0565a8   ba1a0c28ff0565a8   SAME
+  6  case=06 type=f32 count=76599 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col con  59b77aed8848048e   59b77aed8848048e   SAME
+  7  case=07 type=f32 count=306432 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col co  c5dbf035b92ed26e   c5dbf035b92ed26e   SAME
+  8  case=08 type=f32 count=306433 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # eligible: f32 1-col co  a2c5c98feec86c99   a2c5c98feec86c99   SAME
+  9  case=09 type=f32 count=306433 width=1 src_stride=3 ids_rows=1 hash=* ref=ok # generic: strided sourc  47fb3cd7a2a13080   47fb3cd7a2a13080   SAME
+ 10  case=10 type=f32 count=306433 width=2 src_stride=2 ids_rows=1 hash=* ref=ok # generic: 2 columns      8a0b221d6370df57   8a0b221d6370df57   SAME
+ 11  case=11 type=f32 count=4096 width=1 src_stride=1 ids_rows=2 hash=* ref=ok # generic: 2-D ids (ne11=2  97d839ca0c631368   97d839ca0c631368   SAME
+ 12  case=12 type=f16 count=4096 width=1 src_stride=1 ids_rows=1 hash=* ref=ok # generic: f16 source       45d19af056584f72   45d19af056584f72   SAME
+cases: 13; arms: 2; rerun/ref BAD flags: 0
+SAME

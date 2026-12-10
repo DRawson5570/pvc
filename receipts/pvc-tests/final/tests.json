@@ -1,0 +1,195 @@
+{
+ "args": {
+  "bad_requests": [
+   {
+    "request": "POST /pvc/capture {'start': -100000, 'end': 5, 'total_n': 10}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 0, 'end': 10, 'pvc_offset': -5000, 'total_n': 10}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 10, 'end': 5, 'total_n': 10}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 0, 'end': 10, 'total_n': 2000000000}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"the page would hold 2000000000 cells; it must be at least pvc_offset + the span, at least 1 and at most 8221 (the page's bound, or the context size while no page store exists)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 0, 'end': 100000, 'total_n': 100000}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"the span (100000 cells) is larger than the context (4096)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 0, 'end': 10, 'pvc_offset': 5000, 'total_n': 5010}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"pvc_offset (5000) is past the end of the page (29 cells)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': '0', 'end': 10}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"argument 'start' must be an integer\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'end': 10}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"missing integer argument 'start'\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture {'start': 0, 'end': 18446744073709551615, 'total_n': 1}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/checkpoint {'gen_start': 0, 'n_decoded': -1}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/checkpoint {'gen_start': -1, 'n_decoded': 4}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"start, end, gen_start, n_decoded and pvc_offset must not be negative, and end must not be below start\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/checkpoint {'gen_start': 0, 'n_decoded': 99999999}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"the span (99999999 cells) is larger than the context (4096)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/capture this is not json",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"the request body must be a JSON object\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/save {'name': 'victim.pvc.tok'}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"name must not end in .tok, .tmp or .d<number> (those are a session's side files)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/save {'name': 'victim.pvc.last.tok'}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"name must not end in .tok, .tmp or .d<number> (those are a session's side files)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/save {'name': 'victim.pvc.d3'}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"name must not end in .tok, .tmp or .d<number> (those are a session's side files)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/save {'name': 'victim.pvc.tmp'}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"name must not end in .tok, .tmp or .d<number> (those are a session's side files)\",\"type\":\"invalid_request_error\"}}"
+   },
+   {
+    "request": "POST /pvc/load {'name': 'victim.pvc.seed.tok'}",
+    "http": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"name must not end in .tok, .tmp or .d<number> (those are a session's side files)\",\"type\":\"invalid_request_error\"}}"
+   }
+  ],
+  "all_400": true,
+  "info": [
+   200,
+   "{\"model_loaded\":true,\"pvc_n_cells\":29}"
+  ],
+  "cells": [
+   200,
+   "{\"n_cells\":29}"
+  ],
+  "save_valid_name_on_empty_page": [
+   200,
+   "{\"n_cells\":29}"
+  ],
+  "server_up_after": true
+ },
+ "malformed": {
+  "source_page": {
+   "bytes": 67449140,
+   "version": 3,
+   "n_cells": 56,
+   "first_klen_offset": 24,
+   "first_klen": 57344
+  },
+  "cases": [
+   {
+    "case": "trunc",
+    "file_bytes": 33724570,
+    "sha256": "e49bea6d98f31a52ff57c9db0639bf67fe2813d1ff0c4a815be2a9a0d0658e89",
+    "http": 200,
+    "reply": "I don't have access to any specific locker code. Locker codes are typically private",
+    "rss_kb_before": 11102852,
+    "rss_kb_after": 12577588,
+    "peak_rss_kb_after": 12631412,
+    "server_up": true,
+    "log": [
+     "0.14.285.565 E llama_pvc_load: page file ~/pvc-fix2-20261209/receipts/final/store-main/bad-trunc.pvc is malformed: the recurrent-state block runs past the end of the file; not loading it",
+     "0.14.295.012 W slot   operator(): id  0 | task 56 | PVC page ~/pvc-fix2-20261209/receipts/final/store-main/bad-trunc.pvc could not be loaded (rc=-3, see the error above); this turn runs without it"
+    ]
+   },
+   {
+    "case": "klen-huge",
+    "file_bytes": 67449140,
+    "sha256": "b7e9c7926099034b810a3217bd58edee456ce13b274cb3e92cb2ede7e3bbb264",
+    "http": 200,
+    "reply": "I don't have access to any specific locker code. Locker codes are typically private",
+    "rss_kb_before": 12577616,
+    "rss_kb_after": 12456680,
+    "peak_rss_kb_after": 12631412,
+    "server_up": true,
+    "log": [
+     "0.19.100.177 E llama_pvc_load: page file ~/pvc-fix2-20261209/receipts/final/store-main/bad-klen-huge.pvc is malformed: a K block runs past the end of the file; not loading it",
+     "0.19.100.226 W slot   operator(): id  0 | task 75 | PVC page ~/pvc-fix2-20261209/receipts/final/store-main/bad-klen-huge.pvc could not be loaded (rc=-3, see the error above); this turn runs without it"
+    ]
+   },
+   {
+    "case": "ncells-huge",
+    "file_bytes": 67449140,
+    "sha256": "0dedcbe8d26006fb5480c6de262a78ac523286222aad70a922d568f8f1256e25",
+    "http": 200,
+    "reply": "I don't have access to any specific locker code. Locker codes are typically private",
+    "rss_kb_before": 12456684,
+    "rss_kb_after": 12456764,
+    "peak_rss_kb_after": 12631412,
+    "server_up": true,
+    "log": [
+     "0.23.288.137 E llama_pvc_load: page file ~/pvc-fix2-20261209/receipts/final/store-main/bad-ncells-huge.pvc is malformed: the cell count is larger than its K blocks can hold; not loading it",
+     "0.23.288.169 W slot   operator(): id  0 | task 92 | PVC page ~/pvc-fix2-20261209/receipts/final/store-main/bad-ncells-huge.pvc could not be loaded (rc=-3, see the error above); this turn runs without it"
+    ]
+   },
+   {
+    "case": "klen-short",
+    "file_bytes": 67449140,
+    "sha256": "9608b52f6dfb8777e39588b1b5a8293629d1333ca047fccced0b6b1b9242cf08",
+    "http": 200,
+    "reply": "I don't have access to any specific locker code. Locker codes are typically private",
+    "rss_kb_before": 12456764,
+    "rss_kb_after": 12453724,
+    "peak_rss_kb_after": 12631412,
+    "server_up": true,
+    "log": [
+     "0.27.518.402 E llama_pvc_load: page file ~/pvc-fix2-20261209/receipts/final/store-main/bad-klen-short.pvc is malformed: a V block runs past the end of the file; not loading it",
+     "0.27.518.442 W slot   operator(): id  0 | task 109 | PVC page ~/pvc-fix2-20261209/receipts/final/store-main/bad-klen-short.pvc could not be loaded (rc=-3, see the error above); this turn runs without it"
+    ]
+   }
+  ]
+ },
+ "symlink": {
+  "http": 200,
+  "outside_sha256_before": "9718bf700eed0e68477d60d2a01362bd3079f5b67a9bc7d3e987eb09f51f9bae",
+  "outside_sha256_after": "9718bf700eed0e68477d60d2a01362bd3079f5b67a9bc7d3e987eb09f51f9bae",
+  "outside_content_after": "this file is outside the page store and must not change\n",
+  "link_still_present": false,
+  "log": [
+   "1.19.632.599 E srv  pvc_sidecar_: PVC save failed: cannot create ~/pvc-fix2-20261209/receipts/final/store-main/sym-test.pvc.last.tok: Too many levels of symbolic links",
+   "1.19.632.638 E slot      release: id  0 | task 126 | PVC save failed for ~/pvc-fix2-20261209/receipts/final/store-main/sym-test.pvc: the page was written but a sidecar file was not (see the error above)"
+  ],
+  "outside_untouched": true,
+  "logged_failure_not_saved": true
+ },
+ "server_up_at_end": true
+}

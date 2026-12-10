@@ -1,0 +1,20 @@
+B5 op-level receipts, Tesla M40 (host), 2026-12-09T17:27:18-05:00
+series review-base 66cfbcd, tree 87b37dde8c699828458af1c2d1b510927a3c10bc (= release patches 0001-0018 applied with git am on cc83d7b4)
+stock arms for 0009/0010/0011: same build dir, only that patch reverted (tools/build.sh, tools/build.log)
+note: nvcc builds are not byte-reproducible here (full vs full-again lib sha differ), so every receipt records the sha256 of the library that was actually loaded (LD_DEBUG=libs)
+
+0003-mmvdq-difference.txt                     DIFFERENT
+0009-getrows.txt                              SAME
+0010-fattn-tile-masked.txt                    SAME
+0011-topk.txt                                 SAME
+0012-mmvf-short-rows.txt                      SAME
+0013-mmvq-smallk-20shapes.txt                 SAME
+0013-mmvq-smallk.txt                          SAME
+0014-mmvq-fuse-old.txt                        SAME
+0015-fuse-split-hc-graph.txt                  SAME
+0015-fuse-split-mmvf.txt                      SAME
+0016-fuse-gates.txt                           SAME
+0016-fuse-hc.txt                              SAME
+0016-fuse-hc-whole.txt                        SAME
+0017-mmvf-ilp-multirow-149shapes.txt          SAME
+0017-mmvf-ilp-multirow.txt                    SAME

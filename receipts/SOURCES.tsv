@@ -1,0 +1,11 @@
+receipt	source (repo archive, relative)	source sha256	redacted
+m40-v3/exact-on.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v3/receipts/exact-on.txt	804fe798fa28de423fd975a2693ed3334cf03a692566fb709a523bff3fd6b422	no
+m40-v3/exact-off.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v3/receipts/exact-off.txt	e1919574c4813158047760bce2461d13322691f2d1ad70aaccc48cc914fb27e7	no
+m40-v3/q8-0.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v3/receipts/q8-0.txt	e326a35b838bfbe22a282ea663712e45545284d54d9e529e119d8730c3b8cd28	no
+m40-v3/q8-2.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v3/receipts/q8-2.txt	ca78283c622bbd37808b0c255523dc8d4956e035bd81dcc1086b4f1c3c64532b	no
+m40-v4/op-mmvf-ilp-multirow.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v4/receipts/op-mmvf-ilp-multirow.txt	160713650b7ecf63399a4c5c87fbd92b1b80976d9790ecd7e96adc21165f1f7a	no
+m40-v4/op-split-and-hc.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v4/receipts/op-split-and-hc.txt	a9696d86070e246ac559b2ccc41ce888a4128d81175f1924765a51d4d405b77f	no
+m40-v4/op-hc-gates-final.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v4/receipts/op-hc-gates-final.txt	2b9ec7110e0035ca083db17a0e13ced60c34aa92a11e3b83fd45e25f3e39c8a3	no
+m40-v4/op-mmvq-q8x-k2-s1-f1.txt	archive/qwen4-35b-4k/stitch-lab/m40-decode-v4/receipts/op-mmvq-q8x-k2-s1-f1.txt	8f15d3fb631b8fce0d6edf0897eafe02cb24a9b6b22f4bba1a9a80e31342f49a	no
+argsort/sort.log	archive/standalone-cuda-20261206-T3s16O/sort.log	4a2a781489e90d55839359097392b3c325cbab6e87d6fd732001c7094f0df5fe	no
+argsort/test-sort.cpp	archive/standalone-cuda-20261206-T3s16O/test-sort.cpp	5a4cbba8265e57e3cde08c065ed3ff60b9d184ca9f4d030aeeae9c360901f827	no

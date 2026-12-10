@@ -1,0 +1,162 @@
+== mmvf-base2.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.69 GB/s= 132.4  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  25.49 GB/s= 167.1  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  25.26 GB/s= 166.1  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.58 GB/s=  10.0  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.65 GB/s=  39.4  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.89 GB/s=  19.0  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  15.45 GB/s= 135.7  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.35 GB/s=  71.4  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.19 GB/s=  93.7  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  14.12 GB/s= 148.5  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.53 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.91 GB/s= 112.4  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  18.19 GB/s=  85.4  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.73 GB/s= 148.6  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.45 GB/s= 126.3  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.30 GB/s=  32.7  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.25 GB/s=  20.4  # odd short rows f32 96 x 333
+== mmvf-base.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.87 GB/s= 131.6  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  25.85 GB/s= 164.8  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  25.23 GB/s= 166.3  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.63 GB/s=   9.9  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.69 GB/s=  39.2  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.56 GB/s=  20.0  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  15.44 GB/s= 135.8  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.32 GB/s=  71.6  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.16 GB/s=  94.0  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  14.11 GB/s= 148.7  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.46 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.94 GB/s= 112.3  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  18.15 GB/s=  85.6  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.73 GB/s= 148.6  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.48 GB/s= 126.1  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.24 GB/s=  33.0  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.20 GB/s=  20.6  # odd short rows f32 96 x 333
+== mmvf-both.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  21.17 GB/s= 198.1  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.53 GB/s= 189.1  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.39 GB/s= 187.3  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.67 GB/s=   9.8  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.61 GB/s=  39.7  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.60 GB/s=  19.9  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  12.92 GB/s= 162.3  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.29 GB/s=  71.9  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=   8.67 GB/s= 120.9  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  13.15 GB/s= 159.5  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.53 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.94 GB/s= 112.3  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.21 GB/s= 117.6  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.22 GB/s= 153.2  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.53 GB/s= 125.7  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.43 GB/s=  32.0  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.43 GB/s=  19.9  # odd short rows f32 96 x 333
+== mmvf-ilp.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  21.17 GB/s= 198.1  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  25.49 GB/s= 167.1  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  25.23 GB/s= 166.3  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.72 GB/s=   9.8  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.77 GB/s=  38.7  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.96 GB/s=  18.8  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  15.45 GB/s= 135.8  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.29 GB/s=  72.0  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=   8.67 GB/s= 121.0  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  14.13 GB/s= 148.4  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.48 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.90 GB/s= 112.4  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  18.18 GB/s=  85.5  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.76 GB/s= 148.3  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.47 GB/s= 126.2  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.51 GB/s=  31.6  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.47 GB/s=  19.8  # odd short rows f32 96 x 333
+== mmvf-mr2all.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.63 GB/s= 132.6  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.53 GB/s= 189.1  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.42 GB/s= 187.1  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.44 GB/s=  10.2  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.42 GB/s=  40.8  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.49 GB/s=  20.2  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  12.94 GB/s= 162.1  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   6.67 GB/s=  78.6  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.16 GB/s=  93.9  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  13.11 GB/s= 160.0  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.40 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.94 GB/s= 112.3  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.17 GB/s= 118.0  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.18 GB/s= 153.6  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.43 GB/s= 126.4  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.35 GB/s=  32.5  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.23 GB/s=  20.5  # odd short rows f32 96 x 333
+== mmvf-mr2.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.85 GB/s= 131.7  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.88 GB/s= 186.2  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.38 GB/s= 187.4  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.87 GB/s=   9.5  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.85 GB/s=  38.3  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.88 GB/s=  19.0  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  12.98 GB/s= 161.5  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.35 GB/s=  71.3  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.21 GB/s=  93.5  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  13.13 GB/s= 159.7  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.71 GB/s=   1.2  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.92 GB/s= 112.3  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.23 GB/s= 117.5  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  16.21 GB/s= 153.3  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.49 GB/s= 126.0  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.51 GB/s=  31.7  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.31 GB/s=  20.3  # odd short rows f32 96 x 333
+== mmvf-mr3.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.83 GB/s= 131.8  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.93 GB/s= 185.8  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.70 GB/s= 184.8  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   8.43 GB/s=   7.8  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   8.56 GB/s=  30.6  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   7.87 GB/s=  16.7  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  14.23 GB/s= 147.4  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.30 GB/s=  71.8  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.18 GB/s=  93.8  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  12.90 GB/s= 162.5  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.62 GB/s=   1.2  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  38.00 GB/s= 112.1  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.91 GB/s= 111.7  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  15.30 GB/s= 162.4  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.46 GB/s= 126.3  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.34 GB/s=  32.5  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.30 GB/s=  20.3  # odd short rows f32 96 x 333
+== mmvf-mr4all.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.64 GB/s= 132.6  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.91 GB/s= 185.9  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.80 GB/s= 184.0  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   7.99 GB/s=   8.2  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.26 GB/s=  41.9  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.19 GB/s=  21.2  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  13.49 GB/s= 155.4  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   6.95 GB/s=  75.4  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.16 GB/s=  94.0  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  12.87 GB/s= 162.9  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.27 GB/s=   1.3  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.91 GB/s= 112.4  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.33 GB/s= 116.5  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  15.01 GB/s= 165.6  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.45 GB/s= 126.3  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.16 GB/s=  33.5  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.10 GB/s=  20.9  # odd short rows f32 96 x 333
+== mmvf-mr4.txt
+bf16    256 x  8192 t=1 hash=1603c21cf8a75d47 us/op=  31.63 GB/s= 132.6  # hc_{attn,ffn}_up (short rows)
+bf16   8192 x   260 t=1 hash=686ad6a6b77c8c51 us/op=  22.93 GB/s= 185.8  # hc down|inject (split form)
+bf16   8192 x   256 t=1 hash=557d5d2e82a6f996 us/op=  22.82 GB/s= 183.8  # hc down / output_hc_down
+bf16   8192 x     4 t=1 hash=d467440f4fd237e1 us/op=   6.67 GB/s=   9.8  # hc inject
+bf16   2048 x    64 t=1 hash=b32b20ce3914d0af us/op=   6.61 GB/s=  39.6  # ssm_beta|alpha
+bf16   2048 x    32 t=1 hash=b8b7bbd1037aead7 us/op=   6.70 GB/s=  19.6  # ssm_beta
+bf16   2048 x   512 t=1 hash=2c3437e8db0fb6f9 us/op=  13.54 GB/s= 154.9  # indexer q_proj
+bf16   2048 x   128 t=1 hash=aa950d3224a15181 us/op=   7.33 GB/s=  71.5  # indexer k_proj
+bf16    256 x  2048 t=1 hash=048f850b95acd5bb us/op=  11.17 GB/s=  93.9  # ple_value-like (short rows)
+f32    2048 x   256 t=1 hash=5c9f4b0ba289cfbe us/op=  12.85 GB/s= 163.2  # ffn_gate_inp
+f32    2048 x     1 t=1 hash=6efcb3f6119fd925 us/op=   6.74 GB/s=   1.2  # ffn_gate_inp_shexp
+bf16   8192 x   260 t=3 hash=ae3d116b93d449b8 us/op=  37.94 GB/s= 112.3  # 3 tokens (stock path)
+bf16   1000 x   777 t=1 hash=383fc9d9e9afde6d us/op=  13.36 GB/s= 116.3  # odd: 1000 x 777
+bf16   4128 x   301 t=1 hash=5e909ed44da17efa us/op=  15.07 GB/s= 164.9  # odd: 4128 x 301
+f32     520 x   999 t=1 hash=7beeb00dc824d8a5 us/op=  16.53 GB/s= 125.7  # odd f32 520 x 999
+bf16    200 x   515 t=1 hash=240fbc7423aafded us/op=   6.31 GB/s=  32.6  # odd short rows 200 x 515
+f32      96 x   333 t=1 hash=1dcff547b6654540 us/op=   6.38 GB/s=  20.1  # odd short rows f32 96 x 333

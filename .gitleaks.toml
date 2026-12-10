@@ -1,0 +1,11 @@
+# gitleaks configuration: the default rules, plus one allowlist entry.
+# The measurement receipts record the sha256 of each run's generated token ids as "tokens_sha256";
+# the generic-api-key rule reads those hashes as keys.
+# The single-table [allowlist] form is read by gitleaks 8.x releases before and after 8.25.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "sha256 of generated token ids in measurement receipts"
+regexTarget = "match"
+regexes = ['''tokens_sha256"\s*:\s*"[0-9a-f]{64}"''']

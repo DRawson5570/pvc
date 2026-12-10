@@ -1,0 +1,19 @@
+{
+ "mode": "failcap",
+ "plain_chat": 200,
+ "capture": [
+  500,
+  "{\"error\":{\"code\":500,\"message\":\"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory\",\"type\":\"server_error\"}}"
+ ],
+ "checkpoint": [
+  500,
+  "{\"error\":{\"code\":500,\"message\":\"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory\",\"type\":\"server_error\"}}"
+ ],
+ "health_after_routes": 200,
+ "session_turn": 200,
+ "log_after_session_turn": [
+  "0.07.275.474 E slot      release: id  0 | task 15 | PVC capture: the page store (37 cells) does not fit in memory; the page was dropped, this turn is not saved and the page on disk is left as it was"
+ ],
+ "health_after": 200,
+ "pass": true
+}

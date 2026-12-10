@@ -1,0 +1,16 @@
+plain                    prompt_n/cache_n upstream 40/0  patched 40/0  text SAME  -> SAME
+system                   prompt_n/cache_n upstream 30/5  patched 30/5  text SAME  -> SAME
+conversation turn 1      prompt_n/cache_n upstream 13/19  patched 13/19  text SAME  -> SAME
+conversation turn 2      prompt_n/cache_n upstream 17/59  patched 17/59  text SAME  -> SAME
+conversation turn 3      prompt_n/cache_n upstream 23/109  patched 23/109  text SAME  -> SAME
+conversation turn 4      prompt_n/cache_n upstream 19/154  patched 19/154  text SAME  -> SAME
+interleaved A1           prompt_n/cache_n upstream 13/24  patched 13/24  text SAME  -> SAME
+interleaved B1           prompt_n/cache_n upstream 8/29  patched 8/29  text SAME  -> SAME
+interleaved A2           prompt_n/cache_n upstream 16/84  patched 16/84  text SAME  -> SAME
+interleaved B2           prompt_n/cache_n upstream 16/84  patched 16/84  text SAME  -> SAME
+interleaved A3           prompt_n/cache_n upstream 17/147  patched 17/147  text SAME  -> SAME
+interleaved B3           prompt_n/cache_n upstream 16/147  patched 16/147  text SAME  -> SAME
+with session_id          prompt_n/cache_n upstream 11/24  patched 11/24  text SAME  -> SAME
+log slot selection, upstream: {'selected slot by LCP similarity': 12, 'selected slot by LRU': 1, 'PVC lane': 0, 'non-PVC slot': 0, 'PVC': 0}
+log slot selection, patched:  {'selected slot by LCP similarity': 12, 'selected slot by LRU': 1, 'PVC lane': 0, 'non-PVC slot': 0, 'PVC': 2}
+VERDICT: IDENTICAL

@@ -1,0 +1,6 @@
+8f8e4bd9b97bbfa6eba2c3535ecbccb281ccc8687a80c0cd82e24ed402eb73c5  ~/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf
+9dd2b9c977a882a3c660a480d8d6461d59e59735f22261d05a71b13ebf0601e7  ~/pvc-qwen4-lab/build/bin/llama-server
+6f7dc39987af9c13c9c695edb9399ef06ddfadc1216da8976104a771488ac38f  ~/pvc-qwen4-lab/archive/textmatch-20261208/libggml-cuda.so.0.22.0
+b6a5e1378752cf212c0c7ef5738974acbe298e3110a189e1eca49a1b6850edb5  ~/pvc-qwen4-lab/archive/textmatch-20261208/libllama.so.0.3.0
+347c0f5823f1a45acfa28bc9fff81bcd968f58013b487b435ff93086d654faa0  ~/pvc-qwen4-lab/archive/textmatch-20261208/libllama-server-impl.so
+cb59abd49ce59dabfeac6cb98e2804ea53bbe4778685e4a46b6027445e3df835  ~/models/qwen4-35b-a3b/mmproj-Qwen4-35B-A3B-BF16.gguf

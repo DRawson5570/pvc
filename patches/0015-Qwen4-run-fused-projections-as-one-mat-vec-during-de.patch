@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:33:01 -0500
+Subject: [PATCH 15/18] Qwen4: run fused projections as one mat-vec during
+ decode when asked
+
+With LLAMA_QWEN4_FUSE_SPLIT=1 (read at model load), single-token decode
+keeps hc_{attn,ffn}_down_inject and ssm_beta_alpha whole, runs one
+mat-vec and takes views of the parts, instead of two mat-vecs over row
+views of the same weight (110 fewer launches per token). The float
+mat-vec block size depends only on the row length and each row gets its
+own block, so the result bytes are the same. Prefill keeps the split
+tensors. Default off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/models/qwen4exp.cpp | 93 +++++++++++++++++++++++++++++++++--------
+ 1 file changed, 76 insertions(+), 17 deletions(-)
+
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index d86c741..ef777e8 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -135,13 +135,15 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+ 
+     // Fused projections are stored consecutively by row, with unchanged quantization.
+     // Give each original projection its own metadata and file range in the same mmap.
++    // keep_whole: register the whole fused range under the first name instead (LLAMA_QWEN4_FUSE_SPLIT=1, see
++    // build_hc_mix and build_layer_attn_linear); returns whether the file had the fused tensor.
+     ggml_context_ptr aliases;
+     auto split_weight = [&](int il, const char * combined, const char * first, int64_t first_rows,
+-                            const char * second, int64_t second_rows) {
++                            const char * second, int64_t second_rows, bool keep_whole = false) -> bool {
+         const std::string prefix = "blk." + std::to_string(il) + ".";
+         auto it = ml.weights_map.find(prefix + combined + ".weight");
+         if (it == ml.weights_map.end()) {
+-            return;
++            return false;
+         }
+         const auto fused = it->second;
+         const auto * t = fused.tensor;
+@@ -164,17 +166,32 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+                 throw std::runtime_error("duplicate Qwen4 projection: " + name);
+             }
+         };
+-        add(first, first_rows, 0);
+-        add(second, second_rows, first_rows);
++        if (keep_whole) {
++            add(first, first_rows + second_rows, 0);
++        } else {
++            add(first, first_rows, 0);
++            add(second, second_rows, first_rows);
++        }
+         ml.weights_map.erase(it);
++        return true;
+     };
++    // LLAMA_QWEN4_FUSE_SPLIT=1: keep [hc_down | hc_inject] and [ssm_beta | ssm_alpha] whole, so one-token decode runs
++    // each pair as one matvec over the same input (see build_hc_mix). Off (unset/0): each projection is a separate tensor.
++    static const bool fuse_split = [] {
++        const char * e = getenv("LLAMA_QWEN4_FUSE_SPLIT");
++        return e && atoi(e) != 0;
++    }();
++    std::vector<char> whole_hc_attn(n_layer, 0), whole_hc_ffn(n_layer, 0), whole_ba(n_layer, 0);
+     for (int il = 0; il < n_layer; ++il) {
+-        split_weight(il, "hc_attn_down_inject", "hc_attn_down", hc_lr, "hc_attn_inject", hc);
+-        split_weight(il, "hc_ffn_down_inject", "hc_ffn_down", hc_lr, "hc_ffn_inject", hc);
++        whole_hc_attn[il] = fuse_split && split_weight(il, "hc_attn_down_inject", "hc_attn_down", hc_lr, "hc_attn_inject", hc, true);
++        if (!whole_hc_attn[il]) split_weight(il, "hc_attn_down_inject", "hc_attn_down", hc_lr, "hc_attn_inject", hc);
++        whole_hc_ffn[il] = fuse_split && split_weight(il, "hc_ffn_down_inject", "hc_ffn_down", hc_lr, "hc_ffn_inject", hc, true);
++        if (!whole_hc_ffn[il]) split_weight(il, "hc_ffn_down_inject", "hc_ffn_down", hc_lr, "hc_ffn_inject", hc);
+         const int64_t key_dim = int64_t(hparams.ssm_d_state) * hparams.ssm_n_group;
+         const int64_t value_dim = int64_t(hparams.ssm_d_state) * hparams.ssm_dt_rank;
+         split_weight(il, "attn_qkv_gate", "attn_qkv", 2*key_dim + value_dim, "attn_gate", value_dim);
+-        split_weight(il, "ssm_beta_alpha", "ssm_beta", hparams.ssm_dt_rank, "ssm_alpha", hparams.ssm_dt_rank);
++        whole_ba[il] = fuse_split && split_weight(il, "ssm_beta_alpha", "ssm_beta", hparams.ssm_dt_rank, "ssm_alpha", hparams.ssm_dt_rank, true);
++        if (!whole_ba[il]) split_weight(il, "ssm_beta_alpha", "ssm_beta", hparams.ssm_dt_rank, "ssm_alpha", hparams.ssm_dt_rank);
+     }
+     if (aliases) {
+         ml.contexts.emplace_back(std::move(aliases));
+@@ -225,13 +242,14 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+ 
+         // two HC modules per layer: before the token mixer, before the MoE
+         layer.hc_attn_norm   = create_tensor(tn(LLM_TENSOR_HC_ATTN_NORM,   "weight", il), { hc_dim }, 0);
+-        layer.hc_attn_down   = create_tensor(tn(LLM_TENSOR_HC_ATTN_DOWN,   "weight", il), { hc_dim, hc_lr }, 0);
++        // whole: [down | inject] rows in one tensor, hc_*_inject stays null (build_hc_mix slices it)
++        layer.hc_attn_down   = create_tensor(tn(LLM_TENSOR_HC_ATTN_DOWN,   "weight", il), { hc_dim, hc_lr + (whole_hc_attn[il] ? hc : 0) }, 0);
+         layer.hc_attn_up     = create_tensor(tn(LLM_TENSOR_HC_ATTN_UP,     "weight", il), { hc_lr, hc_dim }, 0);
+-        layer.hc_attn_inject = create_tensor(tn(LLM_TENSOR_HC_ATTN_INJECT, "weight", il), { hc_dim, hc }, 0);
++        layer.hc_attn_inject = whole_hc_attn[il] ? nullptr : create_tensor(tn(LLM_TENSOR_HC_ATTN_INJECT, "weight", il), { hc_dim, hc }, 0);
+         layer.hc_ffn_norm    = create_tensor(tn(LLM_TENSOR_HC_FFN_NORM,    "weight", il), { hc_dim }, 0);
+-        layer.hc_ffn_down    = create_tensor(tn(LLM_TENSOR_HC_FFN_DOWN,    "weight", il), { hc_dim, hc_lr }, 0);
++        layer.hc_ffn_down    = create_tensor(tn(LLM_TENSOR_HC_FFN_DOWN,    "weight", il), { hc_dim, hc_lr + (whole_hc_ffn[il] ? hc : 0) }, 0);
+         layer.hc_ffn_up      = create_tensor(tn(LLM_TENSOR_HC_FFN_UP,      "weight", il), { hc_lr, hc_dim }, 0);
+-        layer.hc_ffn_inject  = create_tensor(tn(LLM_TENSOR_HC_FFN_INJECT,  "weight", il), { hc_dim, hc }, 0);
++        layer.hc_ffn_inject  = whole_hc_ffn[il] ? nullptr : create_tensor(tn(LLM_TENSOR_HC_FFN_INJECT,  "weight", il), { hc_dim, hc }, 0);
+ 
+         if (!hparams.is_recr(il)) {
+             // full attention: wq holds [q|gate] interleaved per head
+@@ -252,8 +270,9 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+             layer.ssm_conv1d = create_tensor(tn(LLM_TENSOR_SSM_CONV1D, "weight", il), { hparams.ssm_d_conv, conv_dim }, 0);
+             layer.ssm_dt     = create_tensor(tn(LLM_TENSOR_SSM_DT,     "bias",   il), { hparams.ssm_dt_rank }, 0);
+             layer.ssm_a      = create_tensor(tn(LLM_TENSOR_SSM_A_NOSCAN,         il), { hparams.ssm_dt_rank }, 0);
+-            layer.ssm_beta   = create_tensor(tn(LLM_TENSOR_SSM_BETA,   "weight", il), { n_embd, n_v_heads }, 0);
+-            layer.ssm_alpha  = create_tensor(tn(LLM_TENSOR_SSM_ALPHA,  "weight", il), { n_embd, n_v_heads }, 0);
++            // whole: [beta | alpha] rows in one tensor, ssm_alpha stays null (build_layer_attn_linear slices it)
++            layer.ssm_beta   = create_tensor(tn(LLM_TENSOR_SSM_BETA,   "weight", il), { n_embd, n_v_heads * (whole_ba[il] ? 2 : 1) }, 0);
++            layer.ssm_alpha  = whole_ba[il] ? nullptr : create_tensor(tn(LLM_TENSOR_SSM_ALPHA,  "weight", il), { n_embd, n_v_heads }, 0);
+             layer.ssm_norm   = create_tensor(tn(LLM_TENSOR_SSM_NORM,   "weight", il), { head_v_dim }, 0);
+             layer.ssm_out    = create_tensor(tn(LLM_TENSOR_SSM_OUT,    "weight", il), { value_dim, n_embd }, 0);
+         }
+@@ -303,7 +322,22 @@ ggml_tensor * llama_model_qwen4exp::graph::build_hc_mix(
+     xn = ggml_mul(ctx0, xn, w_norm);
+     cb(xn, "hc_norm", il);
+ 
+-    ggml_tensor * lo = build_lora_mm(w_down, xn);
++    // w_down may hold [down | inject] rows whole (LLAMA_QWEN4_FUSE_SPLIT=1, w_inject null). One token: a single
++    // matvec over all hc_lr + hc rows, sliced. The one-column float/BF16 matvec gives each row its own block (or warp)
++    // and picks the block size from ncols alone, so every row's dot product is computed exactly as by the separate
++    // hc_lr-row and hc-row matvecs: bit-identical. More tokens: two matmuls over row views of the weight, the same
++    // data and shapes as the split tensors.
++    const bool whole = w_inject == nullptr && inject != nullptr && w_down->ne[1] == (int64_t) hparams.hc_low_rank + hc;
++    ggml_tensor * lo = nullptr;
++    ggml_tensor * both = nullptr;
++    if (whole && nt == 1) {
++        both = build_lora_mm(w_down, xn);
++        lo = ggml_view_2d(ctx0, both, w_down->ne[1] - hc, nt, both->nb[1], 0);
++    } else if (whole) {
++        lo = build_lora_mm(ggml_view_2d(ctx0, w_down, w_down->ne[0], w_down->ne[1] - hc, w_down->nb[1], 0), xn);
++    } else {
++        lo = build_lora_mm(w_down, xn);
++    }
+     lo = ggml_silu(ctx0, ggml_scale(ctx0, lo, 1.0f / (float) hc));
+     ggml_tensor * gate = ggml_sigmoid(ctx0, build_lora_mm(w_up, lo));
+     cb(gate, "hc_gate", il);
+@@ -325,7 +359,14 @@ ggml_tensor * llama_model_qwen4exp::graph::build_hc_mix(
+     cb(mixed, "hc_mixed", il);
+ 
+     if (inject) {
+-        *inject = build_lora_mm(w_inject, xn);
++        if (both) {
++            *inject = ggml_view_2d(ctx0, both, hc, nt, both->nb[1], (w_down->ne[1] - hc) * ggml_element_size(both));
++        } else if (whole) {
++            *inject = build_lora_mm(ggml_view_2d(ctx0, w_down, w_down->ne[0], hc, w_down->nb[1],
++                                                 (w_down->ne[1] - hc) * w_down->nb[1]), xn);
++        } else {
++            *inject = build_lora_mm(w_inject, xn);
++        }
+         cb(*inject, "hc_inject", il);
+     }
+ 
+@@ -983,14 +1024,32 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
+     ggml_tensor * qkv_mixed = qkvz.first;
+     ggml_tensor * z         = qkvz.second;
+ 
+-    ggml_tensor * beta = build_lora_mm(model.layers[il].ssm_beta, cur, model.layers[il].ssm_beta_s);
++    // ssm_beta may hold [beta | alpha] rows whole (LLAMA_QWEN4_FUSE_SPLIT=1, ssm_alpha null); one token: one matvec
++    // sliced (bit-identical, see build_hc_mix); more tokens: two matmuls over row views of the weight.
++    ggml_tensor * w_ba = model.layers[il].ssm_beta;
++    const bool ba_whole = model.layers[il].ssm_alpha == nullptr && w_ba->ne[1] == 2*num_v_heads;
++    ggml_tensor * beta  = nullptr;
++    ggml_tensor * alpha = nullptr;
++    if (ba_whole && n_seq_tokens * n_seqs == 1) {
++        ggml_tensor * ba = build_lora_mm(w_ba, cur, model.layers[il].ssm_beta_s);
++        beta  = ggml_view_2d(ctx0, ba, num_v_heads, 1, ba->nb[1], 0);
++        alpha = ggml_view_2d(ctx0, ba, num_v_heads, 1, ba->nb[1], num_v_heads * ggml_element_size(ba));
++    } else if (ba_whole) {
++        beta  = build_lora_mm(ggml_view_2d(ctx0, w_ba, w_ba->ne[0], num_v_heads, w_ba->nb[1], 0), cur, model.layers[il].ssm_beta_s);
++        alpha = build_lora_mm(ggml_view_2d(ctx0, w_ba, w_ba->ne[0], num_v_heads, w_ba->nb[1], num_v_heads * w_ba->nb[1]), cur,
++                              model.layers[il].ssm_alpha_s);
++    } else {
++        beta = build_lora_mm(model.layers[il].ssm_beta, cur, model.layers[il].ssm_beta_s);
++    }
+     beta = ggml_reshape_4d(ctx0, beta, 1, num_v_heads, n_seq_tokens, n_seqs);
+     cb(beta, "beta", il);
+ 
+     beta = ggml_sigmoid(ctx0, beta);
+     cb(beta, "beta_sigmoid", il);
+ 
+-    ggml_tensor * alpha = build_lora_mm(model.layers[il].ssm_alpha, cur, model.layers[il].ssm_alpha_s);
++    if (!ba_whole) {
++        alpha = build_lora_mm(model.layers[il].ssm_alpha, cur, model.layers[il].ssm_alpha_s);
++    }
+     alpha = ggml_reshape_3d(ctx0, alpha, num_v_heads, n_seq_tokens, n_seqs);
+     cb(alpha, "alpha", il);
+ 

@@ -1,0 +1,35 @@
+0.00.004.801 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.005.018 W srv  llama_server: -----------------
+0.00.005.021 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.005.022 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.005.022 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.005.023 W srv  llama_server: -----------------
+0.00.006.393 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.373.230 I cmn          init: llama threadpool init, n_threads = 20
+0.01.899.172 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.907.917 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.01.907.976 I srv  llama_server: model loaded
+0.01.907.981 I srv  llama_server: listening on http://127.0.0.1:18984
+0.02.133.165 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.02.133.228 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.04.730.065 I slot print_timing: id  0 | task 0 | prompt eval time =    1375.45 ms /    29 tokens (   47.43 ms per token,    21.08 tokens per second)
+0.04.730.071 I slot print_timing: id  0 | task 0 |        eval time =    1221.33 ms /     8 tokens (  174.48 ms per token,     5.73 tokens per second)
+0.04.730.072 I slot print_timing: id  0 | task 0 |       total time =    2596.78 ms /    37 tokens
+0.04.730.078 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.04.730.159 I slot      release: id  0 | task 0 | stop processing: n_tokens = 36, truncated = 0
+0.04.731.897 E operator(): could not allocate the PVC page store (8 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.04.731.903 E srv    send_error: task id = 11, error: PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory
+0.04.731.918 W srv          stop: cancel task, id_task = 11
+0.04.732.701 E operator(): could not allocate the PVC page store (8 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.04.732.705 E srv    send_error: task id = 13, error: PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory
+0.04.732.734 W srv          stop: cancel task, id_task = 13
+0.04.738.634 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.533 (> 0.100 thold), f_keep = 0.444
+0.04.881.683 I slot launch_slot_: id  0 | task 15 | processing task, is_child = 0
+0.07.275.410 I slot print_timing: id  0 | task 15 | prompt eval time =    1238.29 ms /    17 tokens (   72.84 ms per token,    13.73 tokens per second)
+0.07.275.416 I slot print_timing: id  0 | task 15 |        eval time =    1155.27 ms /     8 tokens (  165.04 ms per token,     6.06 tokens per second)
+0.07.275.417 I slot print_timing: id  0 | task 15 |       total time =    2393.57 ms /    25 tokens
+0.07.275.418 I slot print_timing: id  0 | task 15 |    graphs reused =         13
+0.07.275.455 I slot      release: id  0 | task 15 | stop processing: n_tokens = 37, truncated = 0
+0.07.275.471 E operator(): could not allocate the PVC page store (37 cells, layer 0) on CPU: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+0.07.275.474 E slot      release: id  0 | task 15 | PVC capture: the page store (37 cells) does not fit in memory; the page was dropped, this turn is not saved and the page on disk is left as it was
+0.10.306.656 I srv    operator(): operator(): cleaning up before exit...

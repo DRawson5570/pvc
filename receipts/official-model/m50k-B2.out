@@ -1,0 +1,20 @@
+[1;36m[     0.0 s][0m Measurement M | 50,000-token prompt | phase B2 | PVC, 4,096-token ring | NVIDIA GeForce RTX 3080, GPU-UUID, 694 MiB, 0 %
+[1;36m[     0.0 s][0m $ /data/pvc-release-b4-20261209/patched/llama-server -m /data/models/qwen4-35b-a3b-ggmlorg/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf -c 4096 -np 1 -ngl 99 --n-cpu-moe 40 --fit off -b 2048 -ub 2048 -t 12 -fa on --no-context-shift --slot-save-path /dev/shm/pvc-rel-slots-50k/ --host 127.0.0.1 --port 18320 --alias qwen4-base -lv 4
+[1;36m[     0.0 s][0m PVC env: LLAMA_PVC_DIR=/dev/shm/pvc-rel-pvc-50k LLAMA_PVC_CHUNK_SIZE=2048 LLAMA_PVC_CHECKPOINT=1024 LLAMA_PVC_PREALLOC_CELLS=131072 LLAMA_PVC_MAX_TOKENS=131072
+[K[1;33m[stopwatch    0.0 s][0m loading model...[K[1;33m[stopwatch    0.5 s][0m loading model...[K[1;33m[stopwatch    1.1 s][0m loading model...[K[1;33m[stopwatch    1.6 s][0m loading model...[K[1;33m[stopwatch    2.1 s][0m loading model...[K[1;33m[stopwatch    2.7 s][0m loading model...
+[1;36m[     3.2 s][0m server ready (pid 1224513) after 3.2 s; libraries verified
+[1;36m[     3.2 s][0m === STEP 4: after a restart (PVC restart: page on disk); next turn = prompt + reply + follow-up + reply + question ===
+[1;36m[     3.2 s][0m restart-turn3: sending 50,672 prompt tokens (n_predict=64, temperature 0)
+[K[1;33m[stopwatch     0.0 s][0m reading... [K[1;33m[stopwatch     1.0 s][0m reading... [K[1;33m[stopwatch     2.0 s][0m reading... [K[1;33m[stopwatch     3.0 s][0m reading... PVC prefix reuse: 48534 cells kept (0 cartridge), 94 suffix tokens to compile[K[1;33m[stopwatch     4.0 s][0m reading... PVC input compiled: 48628 tokens to PVC (48628 cells), 2044 kept in cache[K[1;33m[stopwatch     5.0 s][0m reading... PVC input compiled: 48628 tokens to PVC (48628 cells), 2044 kept in cache[K[1;33m[stopwatch     6.0 s][0m reading... PVC input compiled: 48628 tokens to PVC (48628 cells), 2044 kept in cache[K[1;33m[stopwatch     7.0 s][0m reading... PVC input compiled: 48628 tokens to PVC (48628 cells), 2044 kept in cache[K[1;32m[stopwatch     7.3 s] FIRST TOKEN[0m
+The night courier seal is M7P2Q9, and it is stated in the Official dispatch record.
+
+[1;36m[    11.4 s][0m restart-turn3: first token 7.30 s | prompt_n 2,044 cache_n 0 | prompt 405.3 tok/s | decode 24 tok at 25.75 tok/s
+[1;36m[    12.3 s][0m   log| PVC loaded: 50641 cells from /dev/shm/pvc-rel-pvc-50k/relm50k.pvc
+[1;36m[    12.3 s][0m   log| PVC prefix reuse: 48534 cells kept (0 cartridge), 94 suffix tokens to compile
+[1;36m[    12.3 s][0m   log| PVC recurrent tail cell after restore: 0
+[1;36m[    12.3 s][0m   log| PVC input compiled: 48628 tokens to PVC (48628 cells), 2044 kept in cache
+[1;36m[    12.3 s][0m   log| PVC turn phases: sidecar 0.03s, ssm_restore 0.02s, compile 1.43s (decode 1.36s, capture 0.01s)
+[1;36m[    12.3 s][0m   log| PVC saved: 50695 cells to /dev/shm/pvc-rel-pvc-50k/relm50k.pvc (save 0.81s, manifest 0.02s)
+[1;36m[    12.3 s][0m restart total: load 3.2 s + restore 0.00 s + first token 7.30 s = 10.4 s
+[1;36m[    12.3 s][0m stopping server pid 1224513 (SIGTERM)
+[1;36m[    13.0 s][0m server stopped

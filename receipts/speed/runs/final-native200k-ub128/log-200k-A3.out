@@ -1,0 +1,15 @@
+[1;36m[     0.0 s][0m Measurement M | 200,000-token prompt | phase A3 | NATIVE (PVC disabled), -c 200704 | NVIDIA GeForce RTX 3080, GPU-UUID, 568 MiB, 78 %
+[1;36m[     0.0 s][0m $ /data/pvc-release-speed-20261209/release-bin/llama-server -m /data/models/qwen4-35b-a3b-ggmlorg/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf -c 200704 -np 1 -ngl 99 --n-cpu-moe 40 --fit off -b 2048 -ub 128 -t 12 -fa on --no-context-shift --slot-save-path /dev/shm/pvc-rel-speed-slots-200k/ --host 127.0.0.1 --port 18331 --alias qwen4-base -lv 4
+[K[1;33m[stopwatch    0.0 s][0m loading model...[K[1;33m[stopwatch    0.5 s][0m loading model...[K[1;33m[stopwatch    1.0 s][0m loading model...[K[1;33m[stopwatch    1.5 s][0m loading model...
+[1;36m[     2.1 s][0m server ready (pid 2272894) after 2.0 s; libraries verified
+[1;36m[     2.1 s][0m === llama.cpp slot restore (/slots/0?action=restore) ===
+[1;36m[     3.6 s][0m slot restored: {'id_slot': 0, 'filename': 'm.bin', 'n_restored': 200641, 'n_read': 5726643772, 'timings': {'restore_ms': 1530.865}} | wall 1.53 s
+[1;36m[     3.6 s][0m === STEP 4: after a restart (native restart + slot restore); next turn = prompt + reply + follow-up + reply + question ===
+[1;36m[     3.6 s][0m restart-turn3: sending 200,672 prompt tokens (n_predict=64, temperature 0)
+[K[1;33m[stopwatch     0.0 s][0m reading... [K[1;32m[stopwatch     0.7 s] FIRST TOKEN[0m
+The night courier seal is M7P2Q9, stated in the official dispatch record.
+
+[1;36m[     6.2 s][0m restart-turn3: first token 0.71 s | prompt_n 31 cache_n 200641 | prompt 46.2 tok/s | decode 21 tok at 10.55 tok/s
+[1;36m[     6.2 s][0m restart total: load 2.0 s + restore 1.53 s + first token 0.71 s = 4.3 s
+[1;36m[     6.2 s][0m stopping server pid 2272894 (SIGTERM)
+[1;36m[     6.7 s][0m server stopped

@@ -1,0 +1,242 @@
+# B5 receipt: patch 0010 (CUDA: skip fully masked tiles in the tile flash-attention kernel), no switch
+# date: 2026-12-09T17:15:09-05:00  host: host  GPU: Tesla M40, 5.2, 580.196.07
+# CUDA: Cuda compilation tools, release 11.8, V11.8.89
+claim: bit-identical to stock; stock = the same tree with only 0010 reverted
+
+## binaries and arms
+series: review-base 66cfbcd (tree 87b37dde8c699828458af1c2d1b510927a3c10bc) = the 18 release patches on upstream cc83d7b4
+build: cmake -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=52 -DCMAKE_CUDA_HOST_COMPILER=g++-11 -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release; make -j16 ggml (see build.log)
+  lib set full tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+  lib set no0009 tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee libggml-cuda sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+  lib set no0010 tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3 libggml-cuda sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+  lib set no0011 tree 5d8a45fb799bc7a2894c330b2d8346c8dbabdd2f libggml-cuda sha256 bfef8b4286fb3dd9627615aec92af24a389ac22d9d564170a37c7c7a79998345
+  lib set full-again tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 4b187ea34d9b7d41bdd16c1e7a3677b6c780f63a83a7bac770db8443ef00dbcd
+harness source sha256:
+  a6874ba960304bc3811cd0d8e4ccb0a0d9f91d21c4081105dc90ec2d9c6c06f0  harness/fattn_tile_hash.cpp
+
+arm stock: env [GGML_FATTN_TRACE=1]  lib set: no0010 (source tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/no0010/libggml-cuda.so.0  sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/no0010:/usr/local/cuda-11.8/lib64 GGML_FATTN_TRACE=1 ~/pvc-b5-20261209/bin/fattn_tile_hash
+    nvprof run (REPS=1) vs plain run: SAME
+arm patched: env [GGML_FATTN_TRACE=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_FATTN_TRACE=1 ~/pvc-b5-20261209/bin/fattn_tile_hash
+    nvprof run (REPS=1) vs plain run: SAME
+
+## kernels that ran (nvprof --print-gpu-trace, one REPS=1 run per arm; per case when segments = case lines)
+### arm stock
+whole-run kernels (launches):
+     135  flash_attn_combine_results<int=256>
+       6  flash_attn_tile<int=256, int=256, int=1, int=4, bool=0>
+     129  flash_attn_tile<int=256, int=256, int=1, int=8, bool=0>
+segments: 45; case lines: 45
+case   0: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   1: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   2: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   3: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   4: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   5: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   6: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   7: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   8: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   9: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  10: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  11: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  12: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  13: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  14: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  15: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  16: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  17: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  18: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  19: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  20: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  21: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  22: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  23: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  24: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  25: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  26: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  27: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  28: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  29: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  30: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  31: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  32: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  33: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  34: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  35: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  36: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  37: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  38: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  39: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  40: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  41: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  42: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  43: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=4, bool=0> x3
+case  44: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=4, bool=0> x3
+### arm patched
+whole-run kernels (launches):
+     135  flash_attn_combine_results<int=256>
+       6  flash_attn_tile<int=256, int=256, int=1, int=4, bool=0>
+     129  flash_attn_tile<int=256, int=256, int=1, int=8, bool=0>
+segments: 45; case lines: 45
+case   0: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   1: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   2: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   3: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   4: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   5: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   6: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   7: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   8: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case   9: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  10: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  11: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  12: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  13: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  14: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  15: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  16: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  17: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  18: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  19: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  20: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  21: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  22: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  23: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  24: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  25: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  26: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  27: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  28: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  29: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  30: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  31: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  32: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  33: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  34: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  35: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  36: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  37: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  38: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  39: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  40: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  41: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  42: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=8, bool=0> x3
+case  43: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=4, bool=0> x3
+case  44: flash_attn_combine_results<int=256> x3 | flash_attn_tile<int=256, int=256, int=1, int=4, bool=0> x3
+
+## extra
+### fattn-trace (GGML_FATTN_TRACE=1, kernel selection) arm stock
+fattn-trace: kernel=TILE     K->ne[1]=32768 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=131072 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=306432 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=16 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=32512 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=4 | aligned=1 strides16=1 gqa_limit=16 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=4
+### fattn-trace (GGML_FATTN_TRACE=1, kernel selection) arm patched
+fattn-trace: kernel=TILE     K->ne[1]=32768 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=131072 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=306432 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=16 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=32512 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=8 | aligned=1 strides16=1 gqa_limit=-1 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=8
+fattn-trace: kernel=TILE     K->ne[1]=65536 (%256=0) Q->ne[1]=1 hd=256 DV=256 gqa_ratio=4 | aligned=1 strides16=1 gqa_limit=16 | gqa_opt(mma)=1 gqa_opt(tile)=1 EFFECTIVE=1 -> ncols2=4
+### timing (us per op) stock vs patched
+case=00 kv=32768 heads=16/2 mask=all-visible	us=626.9	us=609.4
+case=01 kv=32768 heads=16/2 mask=prefix-25pct	us=621.4	us=205.0
+case=02 kv=32768 heads=16/2 mask=suffix-50pct	us=621.2	us=332.9
+case=03 kv=32768 heads=16/2 mask=qsa-blocks	us=623.5	us=525.6
+case=04 kv=32768 heads=16/2 mask=scatter-1pct	us=620.0	us=275.7
+case=05 kv=32768 heads=16/2 mask=single-mid	us=622.5	us=58.9
+case=06 kv=32768 heads=16/2 mask=padded-tail	us=623.3	us=521.6
+case=07 kv=32768 heads=16/2 mask=bias-blocks	us=625.3	us=141.9
+case=08 kv=32768 heads=16/2 mask=all-masked	us=623.5	us=47.0
+case=09 kv=65536 heads=16/2 mask=all-visible	us=1219.6	us=1116.6
+case=10 kv=65536 heads=16/2 mask=prefix-25pct	us=1218.7	us=361.0
+case=11 kv=65536 heads=16/2 mask=suffix-50pct	us=1216.9	us=626.3
+case=12 kv=65536 heads=16/2 mask=qsa-blocks	us=1218.1	us=824.6
+case=13 kv=65536 heads=16/2 mask=scatter-1pct	us=1218.5	us=497.9
+case=14 kv=65536 heads=16/2 mask=single-mid	us=1215.3	us=84.6
+case=15 kv=65536 heads=16/2 mask=padded-tail	us=1218.7	us=1091.0
+case=16 kv=65536 heads=16/2 mask=bias-blocks	us=1216.6	us=250.3
+case=17 kv=65536 heads=16/2 mask=all-masked	us=1217.1	us=73.4
+case=18 kv=131072 heads=16/2 mask=all-visible	us=2394.8	us=2258.4
+case=19 kv=131072 heads=16/2 mask=prefix-25pct	us=2176.1	us=688.8
+case=20 kv=131072 heads=16/2 mask=suffix-50pct	us=2177.6	us=1222.5
+case=21 kv=131072 heads=16/2 mask=qsa-blocks	us=2176.2	us=1082.2
+case=22 kv=131072 heads=16/2 mask=scatter-1pct	us=2181.7	us=912.4
+case=23 kv=131072 heads=16/2 mask=single-mid	us=2019.8	us=136.5
+case=24 kv=131072 heads=16/2 mask=padded-tail	us=2034.9	us=2162.5
+case=25 kv=131072 heads=16/2 mask=bias-blocks	us=2025.7	us=468.3
+case=26 kv=131072 heads=16/2 mask=all-masked	us=2023.2	us=125.1
+case=27 kv=306432 heads=16/2 mask=all-visible	us=4638.6	us=4914.5
+case=28 kv=306432 heads=16/2 mask=prefix-25pct	us=4644.1	us=1848.7
+case=29 kv=306432 heads=16/2 mask=suffix-50pct	us=4630.2	us=2913.5
+case=30 kv=306432 heads=16/2 mask=qsa-blocks	us=4648.7	us=1490.1
+case=31 kv=306432 heads=16/2 mask=scatter-1pct	us=4622.0	us=1870.5
+case=32 kv=306432 heads=16/2 mask=single-mid	us=4622.0	us=269.6
+case=33 kv=306432 heads=16/2 mask=padded-tail	us=4634.2	us=5069.4
+case=34 kv=306432 heads=16/2 mask=bias-blocks	us=4620.7	us=1046.0
+case=35 kv=306432 heads=16/2 mask=all-masked	us=5534.0	us=260.9
+case=36 kv=65536 heads=32/4 mask=qsa-blocks	us=2144.3	us=1551.0
+case=37 kv=65536 heads=32/4 mask=suffix-50pct	us=2040.2	us=1180.6
+case=38 kv=65536 heads=32/4 mask=scatter-1pct	us=2025.4	us=868.6
+case=39 kv=65536 heads=16/1 mask=qsa-blocks	us=1031.6	us=859.2
+case=40 kv=65536 heads=16/1 mask=suffix-50pct	us=1040.8	us=627.2
+case=41 kv=32512 heads=16/2 mask=qsa-blocks	us=541.0	us=552.4
+case=42 kv=32512 heads=16/2 mask=suffix-50pct	us=533.8	us=543.4
+case=43 kv=65536 heads=16/4 mask=qsa-blocks	us=1410.3	us=1416.1
+case=44 kv=65536 heads=16/4 mask=suffix-50pct	us=1418.4	us=1415.4
+
+## per-case output hashes
+  #  case (hash and timing fields removed)                                                                 stock              patched            verdict
+  0  case=00 kv=32768 heads=16/2 mask=all-visible hash=* rerun=ok nan=0 visible=32768 masked_tiles=0/512   9173e78012b0cd69   9173e78012b0cd69   SAME
+  1  case=01 kv=32768 heads=16/2 mask=prefix-25pct hash=* rerun=ok nan=0 visible=8192 masked_tiles=384/51  27227d19669a0428   27227d19669a0428   SAME
+  2  case=02 kv=32768 heads=16/2 mask=suffix-50pct hash=* rerun=ok nan=0 visible=16384 masked_tiles=256/5  f9b66c3e31bf56c1   f9b66c3e31bf56c1   SAME
+  3  case=03 kv=32768 heads=16/2 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7360 masked_tiles=10/512 #  23068299095ed8a6   23068299095ed8a6   SAME
+  4  case=04 kv=32768 heads=16/2 mask=scatter-1pct hash=* rerun=ok nan=0 visible=327 masked_tiles=272/512  c80c9e50100c8c34   c80c9e50100c8c34   SAME
+  5  case=05 kv=32768 heads=16/2 mask=single-mid hash=* rerun=ok nan=0 visible=1 masked_tiles=511/512 # g  5a2ee81c18760583   5a2ee81c18760583   SAME
+  6  case=06 kv=32768 heads=16/2 mask=padded-tail hash=* rerun=ok nan=0 visible=27768 masked_tiles=76/512  7a4f96ad346f0504   7a4f96ad346f0504   SAME
+  7  case=07 kv=32768 heads=16/2 mask=bias-blocks hash=* rerun=ok nan=0 visible=4672 masked_tiles=439/512  f9520a0e1818d23d   f9520a0e1818d23d   SAME
+  8  case=08 kv=32768 heads=16/2 mask=all-masked hash=* rerun=ok nan=4096 visible=0 masked_tiles=512/512   afb0d5bfe8764383   afb0d5bfe8764383   SAME
+  9  case=09 kv=65536 heads=16/2 mask=all-visible hash=* rerun=ok nan=0 visible=65536 masked_tiles=0/1024  53d25eda89f1f911   53d25eda89f1f911   SAME
+ 10  case=10 kv=65536 heads=16/2 mask=prefix-25pct hash=* rerun=ok nan=0 visible=16384 masked_tiles=768/1  bd80440aae64f892   bd80440aae64f892   SAME
+ 11  case=11 kv=65536 heads=16/2 mask=suffix-50pct hash=* rerun=ok nan=0 visible=32768 masked_tiles=512/1  d06b26bfff971b05   d06b26bfff971b05   SAME
+ 12  case=12 kv=65536 heads=16/2 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7816 masked_tiles=147/1024  4eba87324bb4fc62   4eba87324bb4fc62   SAME
+ 13  case=13 kv=65536 heads=16/2 mask=scatter-1pct hash=* rerun=ok nan=0 visible=670 masked_tiles=519/102  7d5deddc3a21666f   7d5deddc3a21666f   SAME
+ 14  case=14 kv=65536 heads=16/2 mask=single-mid hash=* rerun=ok nan=0 visible=1 masked_tiles=1023/1024 #  0dd627d00372bda3   0dd627d00372bda3   SAME
+ 15  case=15 kv=65536 heads=16/2 mask=padded-tail hash=* rerun=ok nan=0 visible=60536 masked_tiles=76/102  4f36d33a6b800561   4f36d33a6b800561   SAME
+ 16  case=16 kv=65536 heads=16/2 mask=bias-blocks hash=* rerun=ok nan=0 visible=9344 masked_tiles=878/102  afe1bf513b8dfff7   afe1bf513b8dfff7   SAME
+ 17  case=17 kv=65536 heads=16/2 mask=all-masked hash=* rerun=ok nan=4096 visible=0 masked_tiles=1024/102  afb0d5bfe8764383   afb0d5bfe8764383   SAME
+ 18  case=18 kv=131072 heads=16/2 mask=all-visible hash=* rerun=ok nan=0 visible=131072 masked_tiles=0/20  3bdd294fc7f602a7   3bdd294fc7f602a7   SAME
+ 19  case=19 kv=131072 heads=16/2 mask=prefix-25pct hash=* rerun=ok nan=0 visible=32768 masked_tiles=1536  55570b152db2d932   55570b152db2d932   SAME
+ 20  case=20 kv=131072 heads=16/2 mask=suffix-50pct hash=* rerun=ok nan=0 visible=65536 masked_tiles=1024  543c2aa5ced927e2   543c2aa5ced927e2   SAME
+ 21  case=21 kv=131072 heads=16/2 mask=qsa-blocks hash=* rerun=ok nan=0 visible=8232 masked_tiles=746/204  fefc137ef01eb516   fefc137ef01eb516   SAME
+ 22  case=22 kv=131072 heads=16/2 mask=scatter-1pct hash=* rerun=ok nan=0 visible=1297 masked_tiles=1080/  84bb70aa5a1c18bf   84bb70aa5a1c18bf   SAME
+ 23  case=23 kv=131072 heads=16/2 mask=single-mid hash=* rerun=ok nan=0 visible=1 masked_tiles=2047/2048   aa1ff0f733d95683   aa1ff0f733d95683   SAME
+ 24  case=24 kv=131072 heads=16/2 mask=padded-tail hash=* rerun=ok nan=0 visible=126072 masked_tiles=76/2  0d7ac55efd17c476   0d7ac55efd17c476   SAME
+ 25  case=25 kv=131072 heads=16/2 mask=bias-blocks hash=* rerun=ok nan=0 visible=18752 masked_tiles=1755/  6b62b8d034a228de   6b62b8d034a228de   SAME
+ 26  case=26 kv=131072 heads=16/2 mask=all-masked hash=* rerun=ok nan=4096 visible=0 masked_tiles=2048/20  afb0d5bfe8764383   afb0d5bfe8764383   SAME
+ 27  case=27 kv=306432 heads=16/2 mask=all-visible hash=* rerun=ok nan=0 visible=306432 masked_tiles=0/47  a13dc3dee7e1f2ff   a13dc3dee7e1f2ff   SAME
+ 28  case=28 kv=306432 heads=16/2 mask=prefix-25pct hash=* rerun=ok nan=0 visible=76608 masked_tiles=3591  b74cfebe5baac39f   b74cfebe5baac39f   SAME
+ 29  case=29 kv=306432 heads=16/2 mask=suffix-50pct hash=* rerun=ok nan=0 visible=153216 masked_tiles=239  557024ab26c7e74f   557024ab26c7e74f   SAME
+ 30  case=30 kv=306432 heads=16/2 mask=qsa-blocks hash=* rerun=ok nan=0 visible=8344 masked_tiles=3138/47  7a2a0c1b0b58b189   7a2a0c1b0b58b189   SAME
+ 31  case=31 kv=306432 heads=16/2 mask=scatter-1pct hash=* rerun=ok nan=0 visible=3048 masked_tiles=2495/  a76c7a8e7325d749   a76c7a8e7325d749   SAME
+ 32  case=32 kv=306432 heads=16/2 mask=single-mid hash=* rerun=ok nan=0 visible=1 masked_tiles=4787/4788   fdb147933dd7b893   fdb147933dd7b893   SAME
+ 33  case=33 kv=306432 heads=16/2 mask=padded-tail hash=* rerun=ok nan=0 visible=301432 masked_tiles=76/4  039d4c83401440d4   039d4c83401440d4   SAME
+ 34  case=34 kv=306432 heads=16/2 mask=bias-blocks hash=* rerun=ok nan=0 visible=43776 masked_tiles=4104/  03c7535488d51903   03c7535488d51903   SAME
+ 35  case=35 kv=306432 heads=16/2 mask=all-masked hash=* rerun=ok nan=4096 visible=0 masked_tiles=4788/47  afb0d5bfe8764383   afb0d5bfe8764383   SAME
+ 36  case=36 kv=65536 heads=32/4 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7880 masked_tiles=140/1024  744614446d8bbf40   744614446d8bbf40   SAME
+ 37  case=37 kv=65536 heads=32/4 mask=suffix-50pct hash=* rerun=ok nan=0 visible=32768 masked_tiles=512/1  5759718f4341dcbc   5759718f4341dcbc   SAME
+ 38  case=38 kv=65536 heads=32/4 mask=scatter-1pct hash=* rerun=ok nan=0 visible=631 masked_tiles=537/102  14eead60c73601e0   14eead60c73601e0   SAME
+ 39  case=39 kv=65536 heads=16/1 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7936 masked_tiles=146/1024  630b0a6cf1391dcb   630b0a6cf1391dcb   SAME
+ 40  case=40 kv=65536 heads=16/1 mask=suffix-50pct hash=* rerun=ok nan=0 visible=32768 masked_tiles=512/1  e6a5659f0d65d807   e6a5659f0d65d807   SAME
+ 41  case=41 kv=32512 heads=16/2 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7464 masked_tiles=8/508 #   bfda33c58f053854   bfda33c58f053854   SAME
+ 42  case=42 kv=32512 heads=16/2 mask=suffix-50pct hash=* rerun=ok nan=0 visible=16256 masked_tiles=254/5  787f24a4a901f59d   787f24a4a901f59d   SAME
+ 43  case=43 kv=65536 heads=16/4 mask=qsa-blocks hash=* rerun=ok nan=0 visible=7900 masked_tiles=144/1024  79811f3b6e909f2e   79811f3b6e909f2e   SAME
+ 44  case=44 kv=65536 heads=16/4 mask=suffix-50pct hash=* rerun=ok nan=0 visible=32768 masked_tiles=512/1  bb1de2898bbda9cf   bb1de2898bbda9cf   SAME
+cases: 45; arms: 2; rerun/ref BAD flags: 0
+SAME

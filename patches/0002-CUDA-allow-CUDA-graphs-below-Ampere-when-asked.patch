@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Thu, 10 Sep 2026 12:00:00 -0400
+Subject: [PATCH 02/18] CUDA: allow CUDA graphs below Ampere when asked
+
+Upstream disables CUDA graph capture on GPUs older than the cut-off
+architecture. Capture and replay work on older GPUs (CUDA 10 feature), and
+on a Tesla M40 kernel launch overhead is a visible share of each decoded
+token (a hybrid MoE model issues a few thousand launches per token).
+
+GGML_CUDA_GRAPHS_BELOW_AMPERE=1 keeps graphs enabled on those GPUs.
+Unset (the default), behaviour is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/ggml-cuda.cu | 26 +++++++++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 2456f7d..8da7d57 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -4233,10 +4233,30 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
+ 
+     if (graph->graph == nullptr) {
+         if (ggml_cuda_info().devices[cuda_ctx->device].cc < GGML_CUDA_CC_VOLTA) {
+-            if (!graph->disable_due_to_gpu_arch) {
+-                GGML_LOG_DEBUG("%s: disabling CUDA graphs due to GPU architecture\n", __func__);
++            // Upstream gates graphs to Volta+ (Ampere+ in older versions). That is a conservative default
++            // rather than a known-broken marker: capture/replay is a CUDA 10
++            // feature and works on sm_52. It matters on a Tesla M40 because kernel
++            // LAUNCH overhead is a measurable share of a decode token — a
++            // 66-layer model issues several hundred launches per token, decode
++            // is ~140 ms/token, and Maxwell's launch path is slower than modern
++            // parts. Whether that is 3% or 10% is a measurement, so make it
++            // measurable instead of unreachable.
++            //
++            // Opt-in only (GGML_CUDA_GRAPHS_BELOW_AMPERE=1); default behaviour
++            // is byte-identical to upstream.
++            // Note this is mutually exclusive with --split-mode row: split
++            // buffers disable graph capture anyway (see use_cuda_graph above).
++            static const bool allow_below_ampere = [] {
++                const char * s = getenv("GGML_CUDA_GRAPHS_BELOW_AMPERE");
++                return s && s[0] && s[0] != '0';
++            }();
++
++            if (!allow_below_ampere) {
++                if (!graph->disable_due_to_gpu_arch) {
++                    GGML_LOG_DEBUG("%s: disabling CUDA graphs due to GPU architecture\n", __func__);
++                }
++                graph->disable_due_to_gpu_arch = true;
+             }
+-            graph->disable_due_to_gpu_arch = true;
+         }
+     }
+ 

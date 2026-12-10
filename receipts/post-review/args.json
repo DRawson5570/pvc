@@ -1,0 +1,110 @@
+{
+ "mode": "args",
+ "cases": [
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": -1,
+    "end": 9223372036854775807,
+    "total_n": 10
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"start (-1) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": 0,
+    "end": 9223372036854775807,
+    "pvc_offset": 0,
+    "total_n": 10
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"end (9223372036854775807) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": 2147483648,
+    "end": 2147483652,
+    "total_n": 10
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"start (2147483648) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": 0,
+    "end": 4,
+    "pvc_offset": 9223372036854775807,
+    "total_n": 10
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"pvc_offset (9223372036854775807) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": 0,
+    "end": 4,
+    "pvc_offset": 0,
+    "total_n": 9223372036854775807
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"total_n (9223372036854775807) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/capture",
+   "body": {
+    "start": -9223372036854775808,
+    "end": 9223372036854775807,
+    "total_n": 9223372036854775807
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"start (-9223372036854775808) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/checkpoint",
+   "body": {
+    "gen_start": 0,
+    "n_decoded": 9223372036854775807,
+    "pvc_offset": 9223372036854775807
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"n_decoded (9223372036854775807) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/checkpoint",
+   "body": {
+    "gen_start": 9223372036854775807,
+    "n_decoded": 4,
+    "pvc_offset": 0
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"gen_start (9223372036854775807) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/checkpoint",
+   "body": {
+    "gen_start": 0,
+    "n_decoded": 4,
+    "pvc_offset": 9223372036854775805
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"pvc_offset (9223372036854775805) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  },
+  {
+   "path": "/pvc/checkpoint",
+   "body": {
+    "gen_start": -9223372036854775808,
+    "n_decoded": 9223372036854775807,
+    "pvc_offset": 0
+   },
+   "status": 400,
+   "reply": "{\"error\":{\"code\":400,\"message\":\"gen_start (-9223372036854775808) must be between 0 and 2147483647\",\"type\":\"invalid_request_error\"}}"
+  }
+ ],
+ "health_after": 200,
+ "pass": true
+}

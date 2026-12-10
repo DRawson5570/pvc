@@ -1,0 +1,23 @@
+0.00.004.359 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.004.596 W srv  llama_server: -----------------
+0.00.004.599 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.004.600 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.004.600 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.004.601 W srv  llama_server: -----------------
+0.00.005.951 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.502.555 I cmn          init: llama threadpool init, n_threads = 20
+0.02.075.130 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.084.594 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.02.084.664 I srv  llama_server: model loaded
+0.02.084.671 I srv  llama_server: listening on http://127.0.0.1:18983
+0.03.140.603 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.03.140.708 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.15.926.608 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =   8.94 t/s, tg_3s =   9.03 t/s
+0.18.136.241 I slot print_timing: id  0 | task 0 | prompt eval time =    1710.31 ms /    37 tokens (   46.22 ms per token,    21.63 tokens per second)
+0.18.136.248 I slot print_timing: id  0 | task 0 |        eval time =   13285.16 ms /   120 tokens (  111.64 ms per token,     8.96 tokens per second)
+0.18.136.249 I slot print_timing: id  0 | task 0 |       total time =   14995.47 ms /   157 tokens
+0.18.136.260 I slot print_timing: id  0 | task 0 |    graphs reused =        119
+0.18.136.368 I slot      release: id  0 | task 0 | stop processing: n_tokens = 156, truncated = 0
+4.11.842.888 I srv    operator(): operator(): cleaning up before exit...
+4.12.162.650 W srv          stop: cancel task, id_task = 65
+4.12.162.689 W srv          stop: cancel task, id_task = 68

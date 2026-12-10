@@ -1,0 +1,7 @@
+args: all 400 = True | up = True
+malformed trunc http 200 up True
+malformed klen-huge http 200 up True
+malformed ncells-huge http 200 up True
+malformed klen-short http 200 up True
+symlink: untouched True | failure logged, no 'PVC saved': True
+server up at end: True

@@ -1,0 +1,176 @@
+Rules: the project's own public-release regexes (private steering code, contact address, operator reference, internal IP, session identity, credential), applied to every text file in this tree except the files in receipts/gitleaks/.
+
+## private steering implementation: 0 line(s)
+
+
+## contact address: 31 line(s)
+
+patches/0001-CUDA-keep-CUB-argsort-input-and-output-keys-separate.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0001-CUDA-keep-CUB-argsort-input-and-output-keys-separate.patch:14: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0002-CUDA-allow-CUDA-graphs-below-Ampere-when-asked.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0002-CUDA-allow-CUDA-graphs-below-Ampere-when-asked.patch:14: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0003-CUDA-float-dequant-mat-vec-for-GPUs-without-DP4A-mmv.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0003-CUDA-float-dequant-mat-vec-for-GPUs-without-DP4A-mmv.patch:27: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0004-PVC-paged-virtual-context-in-the-engine.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0004-PVC-paged-virtual-context-in-the-engine.patch:42: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0005-PVC-server-sessions.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0005-PVC-server-sessions.patch:43: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0006-Qwen4-load-the-qwen4-tokenizer-and-fused-trunk-proje.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0006-Qwen4-load-the-qwen4-tokenizer-and-fused-trunk-proje.patch:17: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0007-Qwen4-normalize-pooled-index-rows-on-CUDA-grid.x.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0007-Qwen4-normalize-pooled-index-rows-on-CUDA-grid.x.patch:13: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0008-PVC-accept-a-page-record-that-matches-the-prompt-as-.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0008-PVC-accept-a-page-record-that-matches-the-prompt-as-.patch:25: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0012-CUDA-warp-per-row-float-mat-vec-for-short-rows.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0012-CUDA-warp-per-row-float-mat-vec-for-short-rows.patch:18: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0013-CUDA-small-K-multi-row-quantized-mat-vec.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0013-CUDA-small-K-multi-row-quantized-mat-vec.patch:15: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0014-CUDA-fused-gate-up-mat-vec-on-pre-Pascal-GPUs-when-a.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0014-CUDA-fused-gate-up-mat-vec-on-pre-Pascal-GPUs-when-a.patch:14: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0015-Qwen4-run-fused-projections-as-one-mat-vec-during-de.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0015-Qwen4-run-fused-projections-as-one-mat-vec-during-de.patch:15: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0016-CUDA-fused-hyper-connection-and-gate-kernels-when-as.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0016-CUDA-fused-hyper-connection-and-gate-kernels-when-as.patch:19: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0017-CUDA-ILP-and-multi-row-float-mat-vec-when-asked.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0017-CUDA-ILP-and-multi-row-float-mat-vec-when-asked.patch:14: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+patches/0018-PVC-keep-session-files-inside-LLAMA_PVC_DIR.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0018-PVC-keep-session-files-inside-LLAMA_PVC_DIR.patch:13: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+receipts/THIRD_REVIEW_RESPONSE.md:128: - **N1. Secret scan.** Re-run on the final repository ([gitleaks/](gitleaks/README.md)). `noreply@anthropic.com`
+
+## operator reference: 31 line(s)
+
+CREDITS.md:5: - **Douglas Rawson** wrote the rest of the series.
+patches/0001-CUDA-keep-CUB-argsort-input-and-output-keys-separate.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0002-CUDA-allow-CUDA-graphs-below-Ampere-when-asked.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0003-CUDA-float-dequant-mat-vec-for-GPUs-without-DP4A-mmv.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0004-PVC-paged-virtual-context-in-the-engine.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0005-PVC-server-sessions.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0006-Qwen4-load-the-qwen4-tokenizer-and-fused-trunk-proje.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0007-Qwen4-normalize-pooled-index-rows-on-CUDA-grid.x.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0008-PVC-accept-a-page-record-that-matches-the-prompt-as-.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0012-CUDA-warp-per-row-float-mat-vec-for-short-rows.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0013-CUDA-small-K-multi-row-quantized-mat-vec.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0014-CUDA-fused-gate-up-mat-vec-on-pre-Pascal-GPUs-when-a.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0015-Qwen4-run-fused-projections-as-one-mat-vec-during-de.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0016-CUDA-fused-hyper-connection-and-gate-kernels-when-as.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0017-CUDA-ILP-and-multi-row-float-mat-vec-when-asked.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+patches/0018-PVC-keep-session-files-inside-LLAMA_PVC_DIR.patch:2: From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+receipts/stranger-pass/m40/stranger-b.log:7: 77daef5 Douglas Rawson | PVC: keep session files inside LLAMA_PVC_DIR
+receipts/stranger-pass/m40/stranger-b.log:8: 2aae497 Douglas Rawson | CUDA: ILP and multi-row float mat-vec when asked
+receipts/stranger-pass/m40/stranger-b.log:9: 34babc8 Douglas Rawson | CUDA: fused hyper-connection and gate kernels when asked
+receipts/stranger-pass/m40/stranger-b.log:10: bcce8ef Douglas Rawson | Qwen4: run fused projections as one mat-vec during decode when asked
+receipts/stranger-pass/m40/stranger-b.log:11: d3edc74 Douglas Rawson | CUDA: fused gate/up mat-vec on pre-Pascal GPUs when asked
+receipts/stranger-pass/m40/stranger-b.log:12: f080e0a Douglas Rawson | CUDA: small-K multi-row quantized mat-vec
+receipts/stranger-pass/m40/stranger-b.log:13: e212558 Douglas Rawson | CUDA: warp-per-row float mat-vec for short rows
+receipts/stranger-pass/m40/stranger-b.log:17: 701ccea Douglas Rawson | PVC: accept a page record that matches the prompt as text
+receipts/stranger-pass/m40/stranger-b.log:18: e754511 Douglas Rawson | Qwen4: normalize pooled index rows on CUDA grid.x
+receipts/stranger-pass/m40/stranger-b.log:19: 7c3b2f1 Douglas Rawson | Qwen4: load the qwen4 tokenizer and fused trunk projections
+receipts/stranger-pass/m40/stranger-b.log:20: 0cf9b1a Douglas Rawson | PVC: server sessions
+receipts/stranger-pass/m40/stranger-b.log:21: efe9524 Douglas Rawson | PVC: paged virtual context in the engine
+receipts/stranger-pass/m40/stranger-b.log:22: fbce1bd Douglas Rawson | CUDA: float-dequant mat-vec for GPUs without DP4A (mmvdq)
+receipts/stranger-pass/m40/stranger-b.log:23: 454a168 Douglas Rawson | CUDA: allow CUDA graphs below Ampere when asked
+receipts/stranger-pass/m40/stranger-b.log:24: 98b8362 Douglas Rawson | CUDA: keep CUB argsort input and output keys separate
+
+## internal IP: 94 line(s)
+
+receipts/dev-build/p/results/200k/A/server-A1.log:374: 10.17.757.530 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =  59392, progress = 0.30, t = 604.01 s / 98.33 tokens per s
+receipts/dev-build/p/results/200k/A/server-A1.log:375: 10.17.757.536 I slot   operator(): id  0 | task 0 | cached n_tokens = 59392, memory_seq_rm [59392, end)
+receipts/dev-build/p/results/200k/A/server-A1.log:376: 10.44.536.389 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =  61440, progress = 0.31, t = 630.79 s / 97.40 tokens per s
+receipts/dev-build/p/results/200k/A/server-A1.log:377: 10.44.536.394 I slot   operator(): id  0 | task 0 | cached n_tokens = 61440, memory_seq_rm [61440, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:485: "10.33.490.967 I slot print_timing: id  0 | task 0 | prompt eval time =  597502.47 ms / 200000 tokens (    2.99 ms per token,   334.73 token
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:486: "10.33.490.969 I slot print_timing: id  0 | task 0 |        eval time =   34446.44 ms /   377 tokens (   91.61 ms per token,    10.92 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:487: "10.33.494.688 I slot      release: id  0 | task 0 | stop processing: n_tokens = 200376, truncated = 0"
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:587: "10.33.546.467 I slot   operator(): id  0 | task 478 | new prompt, n_ctx_slot = 200704, n_keep = 0, task.n_tokens = 200571",
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:588: "10.40.899.001 I slot print_timing: id  0 | task 478 | prompt eval time =    1663.02 ms /   195 tokens (    8.53 ms per token,   117.26 toke
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:589: "10.40.899.006 I slot print_timing: id  0 | task 478 |        eval time =    5688.18 ms /    64 tokens (   90.29 ms per token,    11.08 toke
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:590: "10.40.901.925 I slot      release: id  0 | task 478 | stop processing: n_tokens = 200634, truncated = 0"
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:696: "10.11.246.236 I slot print_timing: id  0 | task 0 | prompt eval time =  607763.06 ms / 200665 tokens (    3.03 ms per token,   330.17 token
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:697: "10.11.246.240 I slot print_timing: id  0 | task 0 |        eval time =    1859.23 ms /    21 tokens (   92.96 ms per token,    10.76 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/result.json:698: "10.11.250.094 I slot      release: id  0 | task 0 | stop processing: n_tokens = 200685, truncated = 0"
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:465: 10.08.011.236 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  11.04 t/s, tg_3s =  11.15 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:466: 10.11.040.589 I slot print_timing: id  0 | task 0 | n_gen =    133, tg =  11.00 t/s, tg_3s =  10.89 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:467: 10.14.049.843 I slot print_timing: id  0 | task 0 | n_gen =    166, tg =  11.00 t/s, tg_3s =  10.97 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:468: 10.17.092.021 I slot print_timing: id  0 | task 0 | n_gen =    199, tg =  10.97 t/s, tg_3s =  10.85 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:469: 10.20.128.447 I slot print_timing: id  0 | task 0 | n_gen =    232, tg =  10.96 t/s, tg_3s =  10.87 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:470: 10.23.133.992 I slot print_timing: id  0 | task 0 | n_gen =    265, tg =  10.96 t/s, tg_3s =  10.98 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:471: 10.26.174.781 I slot print_timing: id  0 | task 0 | n_gen =    298, tg =  10.95 t/s, tg_3s =  10.85 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:472: 10.29.236.032 I slot print_timing: id  0 | task 0 | n_gen =    331, tg =  10.93 t/s, tg_3s =  10.78 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:473: 10.32.257.450 I slot print_timing: id  0 | task 0 | n_gen =    364, tg =  10.93 t/s, tg_3s =  10.92 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:474: 10.33.490.967 I slot print_timing: id  0 | task 0 | prompt eval time =  597502.47 ms / 200000 tokens (    2.99 ms per token,   334.73 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:475: 10.33.490.969 I slot print_timing: id  0 | task 0 |        eval time =   34446.44 ms /   377 tokens (   91.61 ms per token,    10.92 tokens 
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:476: 10.33.490.970 I slot print_timing: id  0 | task 0 |       total time =  631948.91 ms / 200377 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:477: 10.33.490.974 I slot print_timing: id  0 | task 0 |    graphs reused =        375
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:478: 10.33.494.688 I slot      release: id  0 | task 0 | stop processing: n_tokens = 200376, truncated = 0
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:479: 10.33.494.712 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:480: 10.33.499.268 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:481: 10.33.543.293 I srv  server_strea: conv_id= (empty=1)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:482: 10.33.546.298 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.999 (200376/200571) > 0.100
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:483: 10.33.546.300 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.999 (> 0.100 thold), f_keep = 1.000
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:484: 10.33.546.455 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:485: 10.33.546.459 I slot launch_slot_: id  0 | task -1 | sampler params:
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:490: 10.33.546.460 I slot launch_slot_: id  0 | task 478 | processing task, is_child = 0
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:491: 10.33.546.467 I slot   operator(): id  0 | task 478 | new prompt, n_ctx_slot = 200704, n_keep = 0, task.n_tokens = 200571
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:492: 10.33.546.561 I slot   operator(): id  0 | task 478 | cached n_tokens = 200376, memory_seq_rm [200376, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:493: 10.33.546.769 I slot create_check: id  0 | task 478 | erasing context checkpoint too close to an earlier one (pos_min = 199995, pos_max = 19
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:494: 10.33.576.737 I slot create_check: id  0 | task 478 | created context checkpoint 2 of 32 (pos_min = 200375, pos_max = 200375, n_tokens = 200
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:495: 10.35.034.093 I slot   operator(): id  0 | task 478 | cached n_tokens = 200567, memory_seq_rm [200567, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:496: 10.35.050.816 I slot init_sampler: id  0 | task 478 | init sampler, took 16.53 ms, tokens: text = 200571, total = 200571
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:497: 10.35.076.801 I slot create_check: id  0 | task 478 | created context checkpoint 3 of 32 (pos_min = 200566, pos_max = 200566, n_tokens = 200
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:498: 10.40.899.001 I slot print_timing: id  0 | task 478 | prompt eval time =    1663.02 ms /   195 tokens (    8.53 ms per token,   117.26 token
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:499: 10.40.899.006 I slot print_timing: id  0 | task 478 |        eval time =    5688.18 ms /    64 tokens (   90.29 ms per token,    11.08 token
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:500: 10.40.899.006 I slot print_timing: id  0 | task 478 |       total time =    7351.20 ms /   259 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:501: 10.40.899.007 I slot print_timing: id  0 | task 478 |    graphs reused =        437
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:502: 10.40.901.925 I slot      release: id  0 | task 478 | stop processing: n_tokens = 200634, truncated = 0
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:503: 10.40.902.755 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:504: 10.40.907.481 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:505: 10.42.693.240 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:506: 10.42.693.808 I srv    operator(): operator(): cleaning up before exit...
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:507: 10.42.695.304 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:508: 10.42.695.306 I common_memory_breakdown_print: |   - CUDA0 (RTX 3080)   |  9871 =  110 + ( 8473 =  1564 +    5453 +    1456) +        1287 |
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A1.log:509: 10.42.695.306 I common_memory_breakdown_print: |   - Host               |                 33863 = 33456 +       0 +     406                |
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:456: 10.00.444.341 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens = 198656, progress = 0.99, t = 598.82 s / 331.74 tokens per 
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:457: 10.00.444.343 I slot   operator(): id  0 | task 0 | cached n_tokens = 198656, memory_seq_rm [198656, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:458: 10.06.724.181 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens = 200149, progress = 1.00, t = 605.10 s / 330.77 tokens per 
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:459: 10.06.724.184 I slot   operator(): id  0 | task 0 | cached n_tokens = 200149, memory_seq_rm [200149, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:460: 10.06.751.090 I slot create_check: id  0 | task 0 | created context checkpoint 1 of 32 (pos_min = 200148, pos_max = 200148, n_tokens = 20014
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:461: 10.09.196.748 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens = 200661, progress = 1.00, t = 607.57 s / 330.27 tokens per 
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:462: 10.09.196.750 I slot   operator(): id  0 | task 0 | cached n_tokens = 200661, memory_seq_rm [200661, end)
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:463: 10.09.213.809 I slot init_sampler: id  0 | task 0 | init sampler, took 16.83 ms, tokens: text = 200665, total = 200665
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:464: 10.09.240.363 I slot create_check: id  0 | task 0 | created context checkpoint 2 of 32 (pos_min = 200660, pos_max = 200660, n_tokens = 20066
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:465: 10.11.246.236 I slot print_timing: id  0 | task 0 | prompt eval time =  607763.06 ms / 200665 tokens (    3.03 ms per token,   330.17 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:466: 10.11.246.240 I slot print_timing: id  0 | task 0 |        eval time =    1859.23 ms /    21 tokens (   92.96 ms per token,    10.76 tokens 
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:467: 10.11.246.241 I slot print_timing: id  0 | task 0 |       total time =  609622.29 ms / 200686 tokens
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:468: 10.11.246.245 I slot print_timing: id  0 | task 0 |    graphs reused =         20
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:469: 10.11.250.094 I slot      release: id  0 | task 0 | stop processing: n_tokens = 200685, truncated = 0
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:470: 10.11.250.102 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:471: 10.11.255.336 I srv  update_slots: all slots are idle
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:472: 10.11.257.882 I srv    operator(): operator(): cleaning up before exit...
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:473: 10.11.259.545 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:474: 10.11.259.547 I common_memory_breakdown_print: |   - CUDA0 (RTX 3080)   |  9871 =  110 + ( 8473 =  1564 +    5453 +    1456) +        1287 |
+receipts/dev-build/s/rtx3080/results_vram/200k/A/server-A2.log:475: 10.11.259.547 I common_memory_breakdown_print: |   - Host               |                 33863 = 33456 +       0 +     406                |
+receipts/dev-build/s/rtx3080/results_vram/200k/B/result.json:406: "10.44.053.349 I slot   operator(): id  0 | task 0 | PVC input compiled: 197956 tokens to PVC (197956 cells), 2044 kept in cache",
+receipts/dev-build/s/rtx3080/results_vram/200k/B/result.json:407: "10.44.053.354 I slot   operator(): id  0 | task 0 | PVC turn phases: sidecar 0.00s, ssm_restore 0.00s, compile 642.69s (decode 638.13s, cap
+receipts/dev-build/s/rtx3080/results_vram/200k/B/server-B1.log:267: 10.44.053.349 I slot   operator(): id  0 | task 0 | PVC input compiled: 197956 tokens to PVC (197956 cells), 2044 kept in cache
+receipts/dev-build/s/rtx3080/results_vram/200k/B/server-B1.log:268: 10.44.053.354 I slot   operator(): id  0 | task 0 | PVC turn phases: sidecar 0.00s, ssm_restore 0.00s, compile 642.69s (decode 638.13s, capt
+receipts/dev-build/s/rtx3080/results_vram/200k/B/server-B1.log:269: 10.56.837.369 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  23.14 t/s, tg_3s =  23.37 t/s
+receipts/dev-build/s/rtx3080/results_vram/200k/B/server-B1.log:270: 10.59.879.511 I slot print_timing: id  0 | task 0 | n_gen =    167, tg =  22.68 t/s, tg_3s =  22.02 t/s
+receipts/speed/runs/final-native200k-ub128/200k/A/server-A1.log:334: 10.17.554.006 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =  73728, progress = 0.37, t = 615.43 s / 119.80 tokens per 
+receipts/speed/runs/final-native200k-ub128/200k/A/server-A1.log:335: 10.17.554.010 I slot   operator(): id  0 | task 0 | cached n_tokens = 73728, memory_seq_rm [73728, end)
+receipts/speed/runs/final-native200k-ub128/200k/A/server-A1.log:336: 10.42.055.573 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =  75776, progress = 0.38, t = 639.93 s / 118.41 tokens per 
+receipts/speed/runs/final-native200k-ub128/200k/A/server-A1.log:337: 10.42.055.577 I slot   operator(): id  0 | task 0 | cached n_tokens = 75776, memory_seq_rm [75776, end)
+receipts/speed/runs/final/100k/B/result.json:612: "10.01.378.126 I slot      release: id  0 | task 386 | PVC saved: 100641 cells to /dev/shm/pvc-rel-speed-pvc-100k/measall100k20261209205915.
+receipts/speed/runs/final/100k/B/server-B1.log:312: 10.01.378.126 I slot      release: id  0 | task 386 | PVC saved: 100641 cells to /dev/shm/pvc-rel-speed-pvc-100k/measall100k20261209205915.p
+receipts/speed/runs/final/100k/B/server-B1.log:313: 10.01.378.222 I srv  update_slots: all slots are idle
+receipts/speed/runs/final/100k/B/server-B1.log:314: 10.01.383.310 I srv    operator(): operator(): cleaning up before exit...
+receipts/speed/runs/final/100k/B/server-B1.log:315: 10.01.385.188 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+receipts/speed/runs/final/100k/B/server-B1.log:316: 10.01.385.191 I common_memory_breakdown_print: |   - CUDA0 (RTX 3080)   |  9871 = 2379 + ( 3166 =  2581 +     173 +     411) +        4326 |
+receipts/speed/runs/final/100k/B/server-B1.log:317: 10.01.385.192 I common_memory_breakdown_print: |   - Host               |                 29659 = 29579 +       0 +      79                |
+receipts/speed/runs/final/100k/B/server-B1.log:318: 10.01.385.248 W ~llama_context:      CUDA0 compute buffer size of 411.5236 MiB, does not match expectation of 213.5294 MiB
+receipts/speed/runs/final/100k/B/server-B1.log:319: 10.01.385.251 W ~llama_context:  CUDA_Host compute buffer size of  79.9170 MiB, does not match expectation of   9.0733 MiB
+
+## session identity: 0 line(s)
+
+
+## credential: 0 line(s)
+
+

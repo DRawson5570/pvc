@@ -1,0 +1,15 @@
+0009-getrows.txt: SAME
+0010-fattn-tile-masked.txt: SAME
+0011-topk.txt: SAME
+0012-mmvf-short-rows.txt: SAME
+0013-mmvq-smallk.txt: SAME
+0013-mmvq-smallk-20shapes.txt: SAME
+0014-mmvq-fuse-old.txt: SAME
+0015-fuse-split-mmvf.txt: SAME
+0015-fuse-split-hc-graph.txt: DIFFERENT
+0016-fuse-hc.txt: SAME
+0016-fuse-hc-whole.txt: SAME
+0016-fuse-gates.txt: SAME
+0017-mmvf-ilp-multirow.txt: SAME
+0017-mmvf-ilp-multirow-149shapes.txt: SAME
+0003-mmvdq-difference.txt: DIFFERENT

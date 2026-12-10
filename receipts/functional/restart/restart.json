@@ -1,0 +1,17 @@
+{
+ "session_id": "restart-check-1796863326",
+ "turn1_reply": "Your booking reference LILAC-20820 is confirmed for your winter ferry trip.",
+ "files_after_turn1": [
+  "restart-check-1796863326.pvc",
+  "restart-check-1796863326.pvc.last.tok"
+ ],
+ "turn2_reply": "LILAC-20820",
+ "answer_correct": true,
+ "turn2_pvc_log_lines": [
+  "0.03.224.916 I slot   operator(): id  0 | task 0 | PVC loaded: 68 cells from ~/pvc-release-build-20261209/r5/gpu-store/restart-check-1796863326.pvc",
+  "0.03.277.430 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 97 prompt tokens, 65 left to decode",
+  "0.03.313.711 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0",
+  "0.06.599.031 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 65 suffix tokens decoded (saved re-encoding 32 of 97 prompt tokens)",
+  "0.07.890.329 I slot      release: id  0 | task 0 | PVC saved: 106 cells to ~/pvc-release-build-20261209/r5/gpu-store/restart-check-1796863326.pvc (save 0.15s, manifest 0.08s)"
+ ]
+}

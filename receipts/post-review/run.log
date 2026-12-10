@@ -1,0 +1,64 @@
+2026-12-10T07:23:39-05:00
+source (materialized from the patches) commit a389fe445fdf04ff55a29a0efafbf26e1c9e6027 tree a4f37fc3f12c4a20193269b70d2ade953736dbb6
+51e54ebcff295edd2be2fc5d60d7ff7c61a08b3f25cb53afaa8afcd91210b54d  ~/pvc-release-build-20261209/r6/cpu/bin/llama-server
+0d82fe1f46b0d7bccad81474e69686719d847210c73ba6e183bc4066979cd2bf  ~/pvc-release-build-20261209/r6/cpu/bin/libllama.so.0.3.0
+9798ec90f752d80abda6228897696cd2ead5ed6dfbe4fa24c6f7431379e97062  ~/pvc-release-build-20261209/r6/cpu/bin/libllama-server-impl.so
+2ff3b502773913f527d1f911f24b853c8c9b397660a7e165f7d9e702c6dc5f1d  ~/pvc-release-build-20261209/r5/cpu/bin/llama-server
+90c076b25fd2780a2a46865590819814122bbe82612d2558a60fdd819f778591  ~/pvc-fix-20261209/up-cpu/bin/llama-server
+8b87e16c170ef5018eb4116e7886875ed09e4f13422182ffbc5abc49f5ae02b9  ~/pvc-fix-20261209/up-cpu/bin/libllama.so.0.3.0
+ee4c1edff7da460833bcb9a805c5c5949046cb30358be61735344d76dbdd1216  ~/pvc-fix-20261209/up-cpu/bin/libllama-server-impl.so
+exit line of the CPU build: exit 0; warnings: 0
+== exported llama_pvc_ symbols
+18
+== F3: oversized /pvc arguments (this build)
+PASS
+server exit 0
+== F2: three page-changing /pvc requests during one reply (this build)
+PASS
+server exit 0
+== F2 control: the same with the previous release build (expected to strand the later requests)
+FAIL
+server exit 0
+== F1/F4: a throwaway copy of this source where every capture fails (PVC_TEST_FAIL_CAPTURE=1); never shipped
+injected ~/pvc-release-build-20261209/r6/inj-src/src/llama-context.cpp
+   diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+   index b308983..84228d6 100644
+   --- a/src/llama-context.cpp
+   +++ b/src/llama-context.cpp
+   @@ -6481,6 +6481,8 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+            pvc_clear();
+            return -1;
+        };
+   +    // TEST-ONLY FAULT INJECTION (throwaway build, never shipped)
+   +    { static const bool fail_all = getenv("PVC_TEST_FAIL_CAPTURE") != nullptr; if (fail_all && nc > 0) { return alloc_failed(0, total_n); } }
+    
+        // Flash attention changes the V cache layout (llama-model.cpp sets
+        // attn_v_trans = !flash_attn). The copy below reads whichever layout the
+exit 0
+PASS
+server exit 0
+== PVC off vs upstream, Qwen2.5-0.5B, CPU
+VERDICT: IDENTICAL
+VERDICT: IDENTICAL
+off2-up-npauto.json vs off2-rel-npauto.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 's
+off2-up-np1.json vs off2-rel-np1.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 0, "kv_unified = 'false'": 1, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 's
+== README restart example on CPU
+### 2026-12-10T07:34:13-05:00 start (README command, CPU)
+### 2026-12-10T07:34:15-05:00 python3 tools/session_example.py remember
+Your winter ferry booking reference is LILAC-20820 — have a wonderful trip!
+rc=0
+### 2026-12-10T07:34:21-05:00 stop (SIGINT) and start again
+### 2026-12-10T07:34:23-05:00 python3 tools/session_example.py recall
+LILAC-20820
+rc=0
+### 2026-12-10T07:34:27-05:00 check_session_paths
+ALL PASS
+rc=0
+### 2026-12-10T07:34:33-05:00 PVC lines, run 2
+0.02.538.555 I slot   operator(): id  0 | task 0 | PVC loaded: 69 cells from ~/pvc-release-build-20261209/r6/out/ex-cpu/pvc-store/ferry-65ccd43328084b228790c3754cce55f5.pvc
+0.02.590.010 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 98 prompt tokens, 66 left to decode
+EXAMPLE DONE
+2026-12-10T07:34:33-05:00
+R6DONE

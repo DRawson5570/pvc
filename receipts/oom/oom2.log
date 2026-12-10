@@ -1,0 +1,25 @@
+### 2026-12-09T20:36:02-05:00 binary 99d3b77ea2bdcf1b6424404d2748fcb5e21f9ed3cb9f47dbdd7e45f55a5d19c1 431d66ba59155ac0778a87874661d6201b48cea248fdaf6261a15e55e15da98a 4a2b76e81fc0ea3932f362d9ed8bf7a536cfc2a4d9a047c1007eaf3c090e0738
+healthy pid 2062042
+### 1) save path: session_example.py remember
+ferry-ca595bbdb78543fa92519efc7515482f
+Your booking reference LILAC-20820 is confirmed for your winter ferry trip.
+rc=0
+server still running
+### 2) compile path: a ~6,000-token prompt with a session id
+HTTP 500 b'{"error":{"code":500,"message":"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory","type":"server_error"}}'
+server still running
+### a plain request without a session id afterwards
+reply: OK
+server still running
+total 8
+drwx------ 2 user user 4096 Dec  9 20:36 .
+drwxrwxr-x 3 user user 4096 Dec  9 20:36 ..
+server exit 0
+### server log: PVC errors, asserts
+25:0.09.244.262 E operator(): could not allocate the PVC page store (2000256 cells, layer 3) on CUDA0: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+26:0.09.244.265 E slot      release: id  0 | task 0 | PVC capture: the page store (68 cells) does not fit in memory; the page was dropped and is not saved
+27:0.09.244.270 E slot      release: id  0 | task 0 | PVC save failed (rc=-1) for /data/pvc-release-b4-20261209/oom2/pvc-store/ferry-ca595bbdb78543fa92519efc7515482f.pvc - 0 cells were not written. The previous store (if any) is intact and still authoritat
+32:0.15.550.697 E operator(): could not allocate the PVC page store (2000256 cells, layer 3) on CUDA0: out of memory. Lower LLAMA_PVC_PREALLOC_CELLS, or leave it unset so the store is sized from free memory. The page was cleared.
+33:0.15.550.701 E slot   operator(): id  0 | task 25 | PVC chunk compile: the page store (1024 cells) does not fit in memory
+34:0.15.550.702 E srv    send_error: task id = 25, error: PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory
+OOM2 DONE

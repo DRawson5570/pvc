@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:33:00 -0500
+Subject: [PATCH 14/18] CUDA: fused gate/up mat-vec on pre-Pascal GPUs when
+ asked
+
+Upstream allows the {MUL_MAT, MUL_MAT, GLU} mmvq fusion (gate + up +
+SwiGLU in one launch) only above Pascal. GGML_CUDA_MMVQ_FUSE_OLD=1 allows
+it on Pascal and older. The fused kernel computes each row of up and gate
+with the same per-thread accumulation and reduction as two launches, so
+results are bit-identical (20 Q8_0 shapes including MUL_MAT_ID checked).
+Default off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/ggml-cuda.cu | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index e92341d..3941164 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1798,8 +1798,16 @@ static bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
+                              dst->type == GGML_TYPE_F32 && src1->ne[1] <= MMVQ_MAX_BATCH_SIZE;
+ 
+     // fusion is not universally faster on Pascal
++    // GGML_CUDA_MMVQ_FUSE_OLD=1 allows it on Pascal and older (measured on the M40). The fused kernel computes each
++    // row of up and gate with the same per-thread accumulation and reduction as two separate launches, then applies
++    // the same ggml_cuda_op_silu_single and one float multiply (up*silu(gate) == silu(gate)*up exactly), and a fused
++    // bias is the same single float add: bit-identical to the unfused sequence.
+     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+-    if (cc <= GGML_CUDA_CC_PASCAL) {
++    static const bool fuse_old = [] {
++        const char * s = getenv("GGML_CUDA_MMVQ_FUSE_OLD");
++        return s && atoi(s) != 0;
++    }();
++    if (cc <= GGML_CUDA_CC_PASCAL && !fuse_old) {
+         return false;
+     }
+     //we only support fusion for ncols_dst = 1

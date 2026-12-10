@@ -1,0 +1,684 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 22 Sep 2026 10:06:02 -0400
+Subject: [PATCH 03/18] CUDA: float-dequant mat-vec for GPUs without DP4A
+ (mmvdq)
+
+On sm_52, mul_mat_vec_q emulates dp4a with byte multiplies; the K-quant
+mat-vec kernels reach about 55-90 GB/s while the f16 mat-vec reaches about
+229 GB/s on a Tesla M40. mmvdq unpacks the weights to float in registers
+and multiplies against f32 activations, skipping the q8_1 activation
+quantization. Rows in a block share each activation slice in registers.
+
+Opt-in: GGML_CUDA_MMVDQ=1. It is used only for compute capability < 6.1,
+batch 1, ncols % 256 == 0 and Q3_K, Q4_K, Q6_K, IQ1_S weights. It never runs on
+q8_0 weights.
+
+Results differ from mmvq, which quantizes the activations to q8_1: the
+relative L2 difference is about 4e-3 (3.4e-3 to 1.1e-2 over 28 Q3_K,
+Q4_K, Q6_K and IQ1_S cases, IQ1_S largest). Against an f64 reference of
+the dequantized weights mmvdq is 5e-7 to 3e-5 off and mmvq about 3.8e-3.
+
+Measured on a Tesla M40 (m=4096, k=14336): Q3_K 290 -> 157 us,
+IQ1_S 198 -> 117 us, Q4_K 199 -> 159 us, Q6_K 303 -> 238 us.
+test-backend-ops: MUL_MAT 177/177, MUL_MAT_ID 170/170, including the new
+k = 2304, 5120 and 14336 cases added here.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/ggml-cuda.cu |   9 +
+ ggml/src/ggml-cuda/mmvdq.cu     | 570 ++++++++++++++++++++++++++++++++
+ ggml/src/ggml-cuda/mmvdq.cuh    |  13 +
+ tests/test-backend-ops.cpp      |   8 +
+ 4 files changed, 600 insertions(+)
+ create mode 100644 ggml/src/ggml-cuda/mmvdq.cu
+ create mode 100644 ggml/src/ggml-cuda/mmvdq.cuh
+
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 8da7d57..671bff4 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -32,6 +32,7 @@
+ #include "ggml-cuda/mmq.cuh"
+ #include "ggml-cuda/mmvf.cuh"
+ #include "ggml-cuda/mmvq.cuh"
++#include "ggml-cuda/mmvdq.cuh"
+ #include "ggml-cuda/norm.cuh"
+ #include "ggml-cuda/opt-step-adamw.cuh"
+ #include "ggml-cuda/opt-step-sgd.cuh"
+@@ -1858,6 +1859,10 @@ static void ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+         ggml_cuda_mul_mat_f(ctx, src0, src1, nullptr, dst);
+         return;
+     }
++    if (ggml_cuda_should_use_mmvdq(src0->type, cc, ne00, ne11)) {
++        ggml_cuda_mul_mat_vec_dq(ctx, src0, src1, nullptr, dst);
++        return;
++    }
+     if (ggml_cuda_should_use_mmvq(src0->type, cc, ne11)) {
+         ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst);
+         return;
+@@ -1917,6 +1922,10 @@ static void ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+         static_assert(MMVQ_MAX_BATCH_SIZE == MMVF_MAX_BATCH_SIZE);
+         if (ne2 <= MMVQ_MAX_BATCH_SIZE) {
+             if (ggml_is_quantized(src0->type)) {
++                if (ggml_cuda_should_use_mmvdq(src0->type, cc, ne00, ne2)) {
++                    ggml_cuda_mul_mat_vec_dq(ctx, src0, src1, ids, dst);
++                    return;
++                }
+                 const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
+                 if (ne2 <= mmvq_mmid_max) {
+                     ggml_cuda_mul_mat_vec_q(ctx, src0, src1, ids, dst);
+diff --git a/ggml/src/ggml-cuda/mmvdq.cu b/ggml/src/ggml-cuda/mmvdq.cu
+new file mode 100644
+index 0000000..079b566
+--- /dev/null
++++ b/ggml/src/ggml-cuda/mmvdq.cu
+@@ -0,0 +1,570 @@
++#include "mmvdq.cuh"
++
++#include <cstdlib>
++
++// One thread block computes one output row (times one channel / sample), like mul_mat_vec_f.
++// Threads stride over "units" of the row; a unit is the set of weights one thread dequantizes
++// from one super-block (QK_K = 256) per iteration:
++//   Q3_K : 8 threads per block, 32 weights each (4 consecutive columns x {n,j} = 8 sub-groups)
++//   IQ1_S: 32 threads per block, 8 consecutive weights each (one grid entry)
++// Weights become floats through __byte_perm(q, 0x4B000000, sel) which builds the float
++// 2^23 + q from one byte in a single instruction; subtracting 2^23 (+ the type's offset) is exact.
++
++template <ggml_type type> struct mmvdq_traits;
++
++template <> struct mmvdq_traits<GGML_TYPE_Q3_K> {
++    static constexpr int bs = sizeof(block_q3_K); // bytes per 256-column super-block (ggml_cuda_type_traits::bs is missing from some older ggml versions)
++    static constexpr int ts = sizeof(block_q3_K); // ggml type size: the unit of the tensor's strides
++    static constexpr int threads_per_block = 8; // threads that share one super-block; 32 weights each
++};
++
++template <> struct mmvdq_traits<GGML_TYPE_IQ1_S> {
++    static constexpr int bs = sizeof(block_iq1_s); // bytes per 256-column super-block (ggml_cuda_type_traits::bs is missing from some older ggml versions)
++    static constexpr int ts = sizeof(block_iq1_s); // ggml type size: the unit of the tensor's strides
++    static constexpr int threads_per_block = 8; // one 32-weight sub-block (4 grid entries) each
++};
++
++template <> struct mmvdq_traits<GGML_TYPE_Q4_K> {
++    static constexpr int bs = sizeof(block_q4_K); // bytes per 256-column super-block (ggml_cuda_type_traits::bs is missing from some older ggml versions)
++    static constexpr int ts = sizeof(block_q4_K); // ggml type size: the unit of the tensor's strides
++    static constexpr int threads_per_block = 8; // 4 columns of each of the 8 32-column sub-blocks
++};
++
++template <> struct mmvdq_traits<GGML_TYPE_Q6_K> {
++    static constexpr int bs = sizeof(block_q6_K); // bytes per 256-column super-block (ggml_cuda_type_traits::bs is missing from some older ggml versions)
++    static constexpr int ts = sizeof(block_q6_K); // ggml type size: the unit of the tensor's strides
++    static constexpr int threads_per_block = 8; // 4 columns of each of the 8 (n, k) sub-groups
++};
++
++// 32-bit word i32 of a 2-byte aligned array, through the read-only cache
++static __device__ __forceinline__ int ldg_int_b2(const void * x, const int i32) {
++    const unsigned short * x16 = (const unsigned short *) x;
++    return (int) __ldg(x16 + 2*i32) | ((int) __ldg(x16 + 2*i32 + 1) << 16);
++}
++
++// byte i of q placed in mantissa bits 16..23 of a float with exponent 2^23: value 2^23 + b*2^16.
++// REQUIRES b < 128: bit 23 is the exponent's LSB, so offset-binary int8 (Q8_0) breaks it (the
++// error against the CPU result was 0.13-0.42). Q8_0 was also not worth it: its mmvq path already runs at
++// ~219 GB/s on the M40 (8-bit weights make the emulated dp4a cheap per byte moved), and the
++// float-dequant version was slower (364 vs 286 us at 4096x14336). Keep Q8_0 on mmvq.
++// Accumulating these directly against y keeps ~1e-5 relative precision (the 2^23 part cancels
++// exactly in dot4_bytes); it saves the subtract per weight that an exact 2^23 + b would need.
++static __device__ __forceinline__ float byte_to_float_hi(const int q, const int i) {
++    return __int_as_float(__byte_perm(q, 0x4B000000, 0x7044 | (i << 8)));
++}
++
++// byte i of q as float, minus offset (exact: both operands are small integers over 2^23)
++static __device__ __forceinline__ float byte_to_float(const int q, const int i, const float offset) {
++    return __int_as_float(__byte_perm(q, 0x4B000000, 0x7440 + i)) - offset;
++}
++
++// acc += sum over the 4 bytes b_i of q of (2^23 + b_i*2^16) * yv_i  (fix-up left to the caller)
++static __device__ __forceinline__ float dot4_bytes_raw(const int q, const float4 yv, float acc) {
++    acc = fmaf(byte_to_float_hi(q, 0), yv.x, acc);
++    acc = fmaf(byte_to_float_hi(q, 1), yv.y, acc);
++    acc = fmaf(byte_to_float_hi(q, 2), yv.z, acc);
++    acc = fmaf(byte_to_float_hi(q, 3), yv.w, acc);
++    return acc;
++}
++
++// sum over the 4 bytes b_i of q of (b_i - sub) * yv_i, given ysum = yv.x + yv.y + yv.z + yv.w
++static __device__ __forceinline__ float dot4_bytes(const int q, const float4 yv, const float ysum, const float sub) {
++    float acc = byte_to_float_hi(q, 0) * yv.x;
++    acc = fmaf(byte_to_float_hi(q, 1), yv.y, acc);
++    acc = fmaf(byte_to_float_hi(q, 2), yv.z, acc);
++    acc = fmaf(byte_to_float_hi(q, 3), yv.w, acc);
++    // acc = 2^23*ysum + 2^16*sum(b_i*y_i)  ->  sum((b_i - sub)*y_i) = acc*2^-16 - (128 + sub)*ysum
++    return fmaf(acc, 1.52587890625e-05f, -(128.0f + sub) * ysum);
++}
++
++// Per-thread slice of the activation vector for one super-block: 8 groups of 4 consecutive columns.
++// Q3_K : group (n, j) = columns 128n + 32j + 4t .. +3      (t = thread within block, 0..7)
++// IQ1_S: group g      = columns 32*ib + 4g .. +3            (ib = thread within block, 0..7)
++struct mmvdq_y_slice {
++    float4 v[8];
++    float  s[8]; // sum of each group's 4 values
++};
++
++template <ggml_type type>
++static __device__ __forceinline__ void mmvdq_load_y(mmvdq_y_slice & ys, const float * __restrict__ y, const int t) {
++#pragma unroll
++    for (int g = 0; g < 8; ++g) {
++        if constexpr (type == GGML_TYPE_Q3_K || type == GGML_TYPE_Q6_K) {
++            ys.v[g] = *(const float4 *) (y + 128*(g >> 2) + 32*(g & 3) + 4*t);
++        } else if constexpr (type == GGML_TYPE_Q4_K) {
++            ys.v[g] = *(const float4 *) (y + 64*(g >> 1) + 32*(g & 1) + 4*t);
++        } else { // IQ1_S: 32 contiguous columns per thread
++            ys.v[g] = *(const float4 *) (y + 32*t + 4*g);
++        }
++        ys.s[g] = (ys.v[g].x + ys.v[g].y) + (ys.v[g].z + ys.v[g].w);
++    }
++}
++
++// Raw words one thread needs from one super-block of one row; loaded early so the DRAM latency
++// overlaps the previous unit's arithmetic (see the loop in mul_mat_vec_dq).
++template <ggml_type type> struct mmvdq_raw;
++
++template <> struct mmvdq_raw<GGML_TYPE_Q3_K> {
++    int vh, vl0, vl1, a0, a1, tmp;
++    unsigned short d;
++
++    __device__ __forceinline__ void load(const void * __restrict__ vb, const int t) {
++        const block_q3_K * b = (const block_q3_K *) vb;
++        vh  = ldg_int_b2(b->hmask, t);       // high bits of columns 4t..4t+3 (bit 4n+j)
++        vl0 = ldg_int_b2(b->qs, t);          // low 2 bits of columns 4t..,       all j
++        vl1 = ldg_int_b2(b->qs, 8 + t);      // low 2 bits of columns 128 + 4t.., all j
++        a0  = ldg_int_b2(b->scales, 0);
++        a1  = ldg_int_b2(b->scales, 1);
++        tmp = ldg_int_b2(b->scales, 2);
++        d   = __ldg((const unsigned short *) &b->d);
++    }
++
++    // thread t handles columns 4t..4t+3 of each of the 8 (n, j) sub-groups
++    __device__ __forceinline__ float compute(const int t, const mmvdq_y_slice & ys) const {
++        // the 16 6-bit sub-block scales, one per byte (same unpacking as dequantize_row_q3_K):
++        // sub-block is = 8n + 2j + l/16 lives in byte is%4 of word is/4
++        const int sc[4] = {
++            (a0 & 0x0f0f0f0f)        | (((tmp >> 0) & 0x03030303) << 4),
++            (a1 & 0x0f0f0f0f)        | (((tmp >> 2) & 0x03030303) << 4),
++            ((a0 >> 4) & 0x0f0f0f0f) | (((tmp >> 4) & 0x03030303) << 4),
++            ((a1 >> 4) & 0x0f0f0f0f) | (((tmp >> 6) & 0x03030303) << 4),
++        };
++        const int h = t >> 2; // which 16-column half of each 32-column sub-group this thread is in
++
++        float sum = 0.0f;
++#pragma unroll
++        for (int n = 0; n < 2; ++n) {
++            const int vl = n == 0 ? vl0 : vl1;
++#pragma unroll
++            for (int j = 0; j < 4; ++j) {
++                const int lo = (vl >> (2*j)) & 0x03030303;
++                // NOTE: do not pre-shift vh left by 2: for 4n+j >= 6 that pushes the top byte's bit out of the word
++                const int hi = (vh >> (4*n + j)) & 0x01010101;
++                const int q  = lo | (hi << 2); // 0..7, weight = q - 4 (hi set means "do not subtract 4")
++
++                const float p     = dot4_bytes(q, ys.v[4*n + j], ys.s[4*n + j], 4.0f);
++                const float scale = byte_to_float(sc[2*n + (j >> 1)], 2*(j & 1) + h, 8388640.0f); // 6-bit value - 32
++                sum = fmaf(scale, p, sum);
++            }
++        }
++        return __half2float(__ushort_as_half(d)) * sum;
++    }
++};
++
++template <> struct mmvdq_raw<GGML_TYPE_IQ1_S> {
++    int qh, qs;
++    unsigned short d;
++
++    __device__ __forceinline__ void load(const void * __restrict__ vb, const int ib) {
++        const block_iq1_s * b = (const block_iq1_s *) vb;
++        qh = __ldg(&b->qh[ib]);
++        qs = ldg_int_b2(b->qs, ib); // the 4 grid indices of this sub-block
++        d  = __ldg((const unsigned short *) &b->d);
++    }
++
++    // thread ib handles sub-block ib (columns 32ib..32ib+31); ysum = sum of those 32 activations
++    __device__ __forceinline__ float compute(const mmvdq_y_slice & ys, const float ysum, const int * __restrict__ grid) const {
++        // one magic-offset chain over all 32 weights: acc = 2^23*ysum + 2^16*sum(nibble*y)
++        // (32 terms of ~2^23*|y| keep ~1e-4 relative precision after the fix-up, far below the quantization noise)
++        float acc = 0.0f;
++#pragma unroll
++        for (int il = 0; il < 4; ++il) {
++            const int g = grid[((qs >> (8*il)) & 0xFF) | (((qh >> (3*il)) & 7) << 8)];
++            acc = dot4_bytes_raw(g & 0x0f0f0f0f,        ys.v[2*il + 0], acc);
++            acc = dot4_bytes_raw((g >> 4) & 0x0f0f0f0f, ys.v[2*il + 1], acc);
++        }
++        const float dd    = __half2float(__ushort_as_half(d)) * (float) (2*((qh >> 12) & 7) + 1);
++        const float delta = (qh & 0x8000) ? -1.0f - IQ1S_DELTA : -1.0f + IQ1S_DELTA;
++        // weight = d * (nibble + delta):  sum = acc*2^-16 - 128*ysum + delta*ysum
++        return dd * fmaf(acc, 1.52587890625e-05f, (delta - 128.0f) * ysum);
++    }
++};
++
++template <> struct mmvdq_raw<GGML_TYPE_Q4_K> {
++    int w[4];           // qs words: nibbles of columns 64c + 4t.. (low) and 64c + 32 + 4t.. (high), c = 0..3
++    int s0, s1, s2;     // packed 6-bit scales and mins
++    unsigned int dm;    // d (low half), dmin (high half)
++
++    // block_q4_K is 144 bytes, so with a 4-byte aligned tensor every block is 4-byte aligned
++    __device__ __forceinline__ void load(const void * __restrict__ vb, const int t) {
++        const int * b = (const int *) vb;
++        dm = __ldg((const unsigned int *) b);
++        s0 = __ldg(b + 1);
++        s1 = __ldg(b + 2);
++        s2 = __ldg(b + 3);
++#pragma unroll
++        for (int c = 0; c < 4; ++c) {
++            w[c] = __ldg(b + 4 + 8*c + t);
++        }
++    }
++
++    // thread t handles columns 4t..4t+3 of each of the 8 32-column sub-blocks
++    __device__ __forceinline__ float compute(const int t, const mmvdq_y_slice & ys) const {
++        // get_scale_min_k4 for all 8 sub-blocks at once: scales of sub-blocks 0..3 / 4..7 in scl / sch, mins in mnl / mnh
++        const int scl = s0 & 0x3f3f3f3f;
++        const int mnl = s1 & 0x3f3f3f3f;
++        const int sch = (s2 & 0x0f0f0f0f)        | (((s0 >> 6) & 0x03030303) << 4);
++        const int mnh = ((s2 >> 4) & 0x0f0f0f0f) | (((s1 >> 6) & 0x03030303) << 4);
++
++        float sum  = 0.0f; // sum_g scale_g * sum(nibble * y)
++        float msum = 0.0f; // sum_g min_g * sum(y)
++#pragma unroll
++        for (int g = 0; g < 8; ++g) {
++            const int q = (g & 1) ? (w[g >> 1] >> 4) & 0x0f0f0f0f : w[g >> 1] & 0x0f0f0f0f;
++            const float p  = dot4_bytes(q, ys.v[g], ys.s[g], 0.0f);
++            const float sc = byte_to_float(g < 4 ? scl : sch, g & 3, 8388608.0f);
++            const float mn = byte_to_float(g < 4 ? mnl : mnh, g & 3, 8388608.0f);
++            sum  = fmaf(sc, p, sum);
++            msum = fmaf(mn, ys.s[g], msum);
++        }
++        const float2 d = __half22float2(*(const half2 *) &dm); // weight = d*sc*nibble - dmin*min
++        return d.x * sum - d.y * msum;
++        GGML_UNUSED(t);
++    }
++};
++
++template <> struct mmvdq_raw<GGML_TYPE_Q6_K> {
++    int a[2], bq[2], h[2]; // per 128-column half n: ql low words, ql high words, qh words for columns 4t..4t+3
++    int sc[4];             // 16 int8 scales, stored offset-binary (xor 0x80) so bytes can go through byte_to_float
++    unsigned short d;
++
++    __device__ __forceinline__ void load(const void * __restrict__ vb, const int t) {
++        const block_q6_K * b = (const block_q6_K *) vb;
++#pragma unroll
++        for (int n = 0; n < 2; ++n) {
++            a[n]  = ldg_int_b2(b->ql, 16*n + t);
++            bq[n] = ldg_int_b2(b->ql, 16*n + 8 + t);
++            h[n]  = ldg_int_b2(b->qh, 8*n + t);
++        }
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            sc[i] = ldg_int_b2(b->scales, i) ^ 0x80808080;
++        }
++        d = __ldg((const unsigned short *) &b->d);
++    }
++
++    // thread t handles columns 128n + 32k + 4t..+3 for n = 0..1, k = 0..3 (dequantize_row_q6_K's q1..q4 are k = 0..3)
++    __device__ __forceinline__ float compute(const int t, const mmvdq_y_slice & ys) const {
++        const int hh = t >> 2; // 16-column half of each 32-column sub-group: scale index is = 8n + 2k + hh
++
++        float sum = 0.0f;
++#pragma unroll
++        for (int n = 0; n < 2; ++n) {
++#pragma unroll
++            for (int k = 0; k < 4; ++k) {
++                const int lo = (k & 2) ? ((k & 1) ? bq[n] : a[n]) >> 4 : ((k & 1) ? bq[n] : a[n]);
++                const int q  = (lo & 0x0f0f0f0f) | (((h[n] >> (2*k)) & 0x03030303) << 4); // 0..63, weight = scale*(q - 32)
++
++                const float p  = dot4_bytes(q, ys.v[4*n + k], ys.s[4*n + k], 32.0f);
++                const float sf = byte_to_float(sc[2*n + (k >> 1)], 2*(k & 1) + hh, 8388736.0f); // int8 scale (offset-binary byte - 128)
++                sum = fmaf(sf, p, sum);
++            }
++        }
++        return __half2float(__ushort_as_half(d)) * sum;
++    }
++};
++
++// One thread block computes nrpb consecutive output rows for one channel / sample. Threads stride
++// over "units" (super-block x thread slot); each unit loads its activation slice once and reuses it
++// for all nrpb rows, so activation traffic is 1/nrpb of the naive one-row-per-block scheme.
++template <ggml_type type, int block_size, int nrpb>
++static __global__ void mul_mat_vec_dq(
++        const void * __restrict__ vx, const float * __restrict__ y, const int32_t * __restrict__ ids, float * __restrict__ dst,
++        const int ncols, const uint3 nchannels_y, const int stride_row, const int stride_col_dst,
++        const uint3 channel_ratio, const int stride_channel_x, const int stride_channel_y, const int stride_channel_dst,
++        const uint3 sample_ratio, const int stride_sample_x, const int stride_sample_y, const int stride_sample_dst,
++        const int ids_stride) {
++    constexpr int tpb = mmvdq_traits<type>::threads_per_block; // threads per super-block
++    constexpr int bs  = mmvdq_traits<type>::bs;               // bytes per 256-column unit
++    constexpr int ts  = mmvdq_traits<type>::ts;               // bytes per stride unit
++    constexpr int nwarps = block_size / WARP_SIZE;
++
++    const int row0        = blockIdx.x * nrpb;
++    const int channel_dst = blockIdx.y;
++    const int tid         = threadIdx.x;
++
++    // same index conventions as mul_mat_vec_f (single-token MUL_MAT_ID or plain MUL_MAT)
++    const int token_idx  = ids ? blockIdx.z                               : 0;
++    const int channel_x  = ids ? ids[blockIdx.y + token_idx * ids_stride] : fastdiv((uint32_t) channel_dst, channel_ratio);
++    const int channel_y  = ids ? fastmodulo(blockIdx.y, nchannels_y)      : channel_dst;
++    const int sample_dst = ids ? 0                                        : blockIdx.z;
++    const int sample_x   = fastdiv((uint32_t) sample_dst, sample_ratio);
++    const int sample_y   = sample_dst;
++
++    const char * x = (const char *) vx + (int64_t(sample_x)*stride_sample_x + channel_x*stride_channel_x + int64_t(row0)*stride_row) * ts;
++    const int row_bytes = stride_row * ts; // rows are < 2 GB apart in practice; 32-bit keeps the address math cheap on Maxwell
++
++    // IQ1_S: the 8 KB codebook is gathered with random indices; from shared memory that is ~10x cheaper than L2
++    [[maybe_unused]] const int * grid = nullptr;
++    if constexpr (type == GGML_TYPE_IQ1_S) {
++        __shared__ int grid_s[2048];
++        for (int i = tid; i < 2048; i += block_size) {
++            grid_s[i] = iq1s_grid_gpu[i];
++        }
++        __syncthreads();
++        grid = grid_s;
++    }
++    y   += int64_t(sample_y)  *stride_sample_y   + channel_y  *stride_channel_y;
++    dst += int64_t(sample_dst)*stride_sample_dst + channel_dst*stride_channel_dst;
++
++    const int nblocks = ncols / QK_K;
++    const int nunits  = nblocks * tpb;
++
++    float sumf[nrpb] = {0.0f};
++
++    // The loads for unit u + block_size are issued right after unit u is computed (end of the body).
++    // Measured on M40: issuing them before the compute (classic prefetch) costs registers and is slower;
++    // the kernel is bound by instruction issue, not by exposed DRAM latency.
++    mmvdq_raw<type> raw[nrpb];
++    mmvdq_y_slice   ys;
++    if (tid < nunits) {
++        const char * xk = x + (tid / tpb)*bs;
++#pragma unroll
++        for (int r = 0; r < nrpb; ++r) {
++            raw[r].load(xk + r*row_bytes, tid % tpb);
++        }
++        mmvdq_load_y<type>(ys, y + (tid / tpb)*QK_K, tid % tpb);
++    }
++
++    for (int u = tid; u < nunits; u += block_size) {
++        const int t = u % tpb;
++
++        if constexpr (type == GGML_TYPE_Q3_K || type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q6_K) {
++#pragma unroll
++            for (int r = 0; r < nrpb; ++r) {
++                sumf[r] += raw[r].compute(t, ys);
++            }
++        } else if constexpr (type == GGML_TYPE_IQ1_S) {
++            const float ysum = ((ys.s[0] + ys.s[1]) + (ys.s[2] + ys.s[3])) + ((ys.s[4] + ys.s[5]) + (ys.s[6] + ys.s[7]));
++#pragma unroll
++            for (int r = 0; r < nrpb; ++r) {
++                sumf[r] += raw[r].compute(ys, ysum, grid);
++            }
++        } else {
++            static_assert(type == GGML_TYPE_IQ1_S, "unsupported type");
++        }
++
++        const int un = u + block_size;
++        if (un < nunits) {
++            const char * xn = x + (un / tpb)*bs;
++#pragma unroll
++            for (int r = 0; r < nrpb; ++r) {
++                raw[r].load(xn + r*row_bytes, un % tpb);
++            }
++            mmvdq_load_y<type>(ys, y + (un / tpb)*QK_K, un % tpb);
++        }
++    }
++
++#pragma unroll
++    for (int r = 0; r < nrpb; ++r) {
++        sumf[r] = warp_reduce_sum<WARP_SIZE>(sumf[r]);
++    }
++
++    if constexpr (nwarps > 1) {
++        __shared__ float buf[nrpb][nwarps];
++        if (tid % WARP_SIZE == 0) {
++#pragma unroll
++            for (int r = 0; r < nrpb; ++r) {
++                buf[r][tid / WARP_SIZE] = sumf[r];
++            }
++        }
++        __syncthreads();
++        if (tid >= nrpb) {
++            return;
++        }
++        float s = 0.0f;
++#pragma unroll
++        for (int w = 0; w < nwarps; ++w) {
++            s += buf[tid][w];
++        }
++        dst[row0 + tid] = s;
++    } else {
++        if (tid != 0) {
++            return;
++        }
++#pragma unroll
++        for (int r = 0; r < nrpb; ++r) {
++            dst[row0 + r] = sumf[r];
++        }
++    }
++}
++
++template <ggml_type type, int block_size>
++static void launch_mul_mat_vec_dq_nrpb(const int nrpb, const dim3 block_nums,
++        const void * x, const float * y, const int32_t * ids, float * dst,
++        const int ncols, const uint3 nchannels_y_fd, const int stride_row, const int stride_col_dst,
++        const uint3 channel_ratio_fd, const int stride_channel_x, const int stride_channel_y, const int stride_channel_dst,
++        const uint3 sample_ratio_fd, const int stride_sample_x, const int stride_sample_y, const int stride_sample_dst,
++        const int ids_stride, cudaStream_t stream) {
++#define MMVDQ_LAUNCH(R) \
++    mul_mat_vec_dq<type, block_size, R><<<block_nums, dim3(block_size, 1, 1), 0, stream>>>( \
++        x, y, ids, dst, ncols, nchannels_y_fd, stride_row, stride_col_dst, \
++        channel_ratio_fd, stride_channel_x, stride_channel_y, stride_channel_dst, \
++        sample_ratio_fd, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride)
++    switch (nrpb) {
++        case 1: MMVDQ_LAUNCH(1); break;
++        case 2: MMVDQ_LAUNCH(2); break;
++        case 4: MMVDQ_LAUNCH(4); break;
++        case 8: MMVDQ_LAUNCH(8); break;
++        default: GGML_ABORT("fatal error");
++    }
++#undef MMVDQ_LAUNCH
++}
++
++template <ggml_type type>
++static void launch_mul_mat_vec_dq(
++        const void * x, const float * y, const int32_t * ids, float * dst,
++        const int64_t ncols, const int64_t nrows, const int64_t stride_row, const int64_t stride_col_dst,
++        const int64_t nchannels_x, const int64_t nchannels_y, const int64_t nchannels_dst,
++        const int64_t stride_channel_x, const int64_t stride_channel_y, const int64_t stride_channel_dst,
++        const int64_t nsamples_x, const int64_t nsamples_dst,
++        const int64_t stride_sample_x, const int64_t stride_sample_y, const int64_t stride_sample_dst,
++        const int64_t ids_stride, cudaStream_t stream) {
++    GGML_ASSERT(ncols % QK_K == 0);
++    GGML_ASSERT(ids || nchannels_dst % nchannels_x == 0);
++    GGML_ASSERT(       nsamples_dst  % nsamples_x  == 0);
++
++    const uint3 nchannels_y_fd   = ids ? init_fastdiv_values(nchannels_y) : make_uint3(0, 0, 0);
++    const uint3 channel_ratio_fd = ids ? make_uint3(0, 0, 0) : init_fastdiv_values(nchannels_dst / nchannels_x);
++    const uint3 sample_ratio_fd  = init_fastdiv_values(nsamples_dst / nsamples_x);
++
++    // rows per block: as many as divide nrows while keeping enough blocks to fill the GPU
++    const int64_t nblocks_other = nchannels_dst * (ids ? 1 : nsamples_dst);
++    // rows per block, measured on M40 (m=4096 k=14336): Q3_K 4 (8 is register bound), IQ1_S 8
++    int nrpb = type == GGML_TYPE_IQ1_S ? 8 : 4;
++    while (nrpb > 1 && (nrows % nrpb != 0 || (nrows / nrpb) * nblocks_other < 96)) {
++        nrpb /= 2;
++    }
++    if (const char * env = getenv("GGML_CUDA_MMVDQ_NRPB")) { // tuning override
++        const int v = atoi(env);
++        if ((v == 1 || v == 2 || v == 4 || v == 8) && nrows % v == 0) {
++            nrpb = v;
++        }
++    }
++
++    // block size: 64 threads measured best on M40 whenever there are >= 2 units per thread
++    const int64_t nunits = (ncols / QK_K) * mmvdq_traits<type>::threads_per_block;
++    int block_size = nunits >= 128 ? 64 : 32;
++    if (const char * env = getenv("GGML_CUDA_MMVDQ_BS")) { // tuning override
++        const int v = atoi(env);
++        if (v == 32 || v == 64 || v == 128 || v == 256) {
++            block_size = v;
++        }
++    }
++
++    const dim3 block_nums(nrows / nrpb, nchannels_dst, ids ? 1 : nsamples_dst);
++
++#define MMVDQ_ARGS nrpb, block_nums, x, y, ids, dst, ncols, nchannels_y_fd, stride_row, stride_col_dst, \
++        channel_ratio_fd, stride_channel_x, stride_channel_y, stride_channel_dst, \
++        sample_ratio_fd, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream
++    switch (block_size) {
++        case  32: launch_mul_mat_vec_dq_nrpb<type,  32>(MMVDQ_ARGS); break;
++        case  64: launch_mul_mat_vec_dq_nrpb<type,  64>(MMVDQ_ARGS); break;
++        case 128: launch_mul_mat_vec_dq_nrpb<type, 128>(MMVDQ_ARGS); break;
++        case 256: launch_mul_mat_vec_dq_nrpb<type, 256>(MMVDQ_ARGS); break;
++        default: GGML_ABORT("fatal error");
++    }
++#undef MMVDQ_ARGS
++}
++
++bool ggml_cuda_should_use_mmvdq(enum ggml_type type, int cc, int64_t ncols, int64_t ncols_dst) {
++    if (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc >= GGML_CUDA_CC_DP4A) {
++        return false;
++    }
++    if (ncols_dst != 1 || ncols % QK_K != 0) { // the kernel works in 256-column units (also for q8_0)
++        return false;
++    }
++    // Opt-in: GGML_CUDA_MMVDQ=1. Results differ from mmvq: mmvq quantizes the activations to
++    // q8_1 and this kernel does not. Against an f64 reference of the dequantized weights this
++    // kernel is 5e-7 to 3e-5 off and mmvq about 4e-3, so the two differ by about 4e-3
++    // relative L2 (3e-3 to 1e-2, largest on IQ1_S).
++    static const bool enabled = getenv("GGML_CUDA_MMVDQ") != nullptr && atoi(getenv("GGML_CUDA_MMVDQ")) != 0;
++    if (!enabled) {
++        return false;
++    }
++    switch (type) {
++        case GGML_TYPE_Q3_K:
++        case GGML_TYPE_Q4_K:
++        case GGML_TYPE_Q6_K:
++        case GGML_TYPE_IQ1_S:
++            return true;
++        default:
++            return false;
++    }
++}
++
++void ggml_cuda_mul_mat_vec_dq(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1,
++                              const ggml_tensor * ids, ggml_tensor * dst) {
++    GGML_ASSERT(        src1->type == GGML_TYPE_F32);
++    GGML_ASSERT(!ids ||  ids->type == GGML_TYPE_I32);
++    GGML_ASSERT(         dst->type == GGML_TYPE_F32);
++
++    GGML_TENSOR_BINARY_OP_LOCALS;
++
++    const size_t ts_src0 = ggml_type_size(src0->type);
++    const size_t ts_src1 = ggml_type_size(src1->type);
++    const size_t ts_dst  = ggml_type_size(dst->type);
++
++    GGML_ASSERT(ne13 == ne3);
++    GGML_ASSERT(        nb00       == ts_src0);
++    GGML_ASSERT(        nb10       == ts_src1);
++    GGML_ASSERT(!ids || ids->nb[0] == ggml_type_size(ids->type));
++    GGML_ASSERT(        nb0        == ts_dst);
++    GGML_ASSERT(src0->nb[1] % ts_src0 == 0 && src0->nb[2] % ts_src0 == 0 && src0->nb[3] % ts_src0 == 0);
++
++    const float   * src1_d =       (const float   *) src1->data;
++    const int32_t *  ids_d = ids ? (const int32_t *)  ids->data : nullptr;
++    float         *  dst_d =       (float         *)  dst->data;
++
++    // strides in units of super-blocks for src0, elements for src1/dst
++    const int64_t s01 = src0->nb[1] / ts_src0;
++    const int64_t s11 = src1->nb[1] / ts_src1;
++    const int64_t s1  =  dst->nb[1] / ts_dst;
++    const int64_t s02 = src0->nb[2] / ts_src0;
++    const int64_t s12 = src1->nb[2] / ts_src1;
++    const int64_t s2  =  dst->nb[2] / ts_dst;
++    const int64_t s03 = src0->nb[3] / ts_src0;
++    const int64_t s13 = src1->nb[3] / ts_src1;
++    const int64_t s3  =  dst->nb[3] / ts_dst;
++
++    // MUL_MAT_ID layout differs from MUL_MAT (same as mul_mat_vec_f):
++    const int64_t ncols_dst          = ids ? ne2  : ne1;
++    const int64_t nchannels_y        = ids ? ne11 : ne12;
++    const int64_t nchannels_dst      = ids ? ne1  : ne2;
++    const int64_t stride_col_dst     = ids ? s2   : s1;
++    const int64_t stride_channel_dst = ids ? s1   : s2;
++    const int64_t stride_channel_y   = ids ? s11  : s12;
++
++    GGML_ASSERT(ncols_dst == 1);
++    // the kernel reads y with float4 loads
++    GGML_ASSERT(((uintptr_t) src1->data) % 16 == 0);
++    GGML_ASSERT(stride_channel_y % 4 == 0 && s13 % 4 == 0);
++
++    const int64_t ids_stride = ids ? ids->nb[1] / ggml_type_size(ids->type) : 0;
++
++    switch (src0->type) {
++        case GGML_TYPE_Q3_K:
++            launch_mul_mat_vec_dq<GGML_TYPE_Q3_K>(src0->data, src1_d, ids_d, dst_d, ne00, ne01, s01, stride_col_dst,
++                ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
++                ne03, ne3, s03, s13, s3, ids_stride, ctx.stream());
++            break;
++        case GGML_TYPE_Q4_K:
++            GGML_ASSERT(((uintptr_t) src0->data) % 4 == 0); // 144-byte blocks: 4-byte loads in mmvdq_raw<Q4_K>
++            launch_mul_mat_vec_dq<GGML_TYPE_Q4_K>(src0->data, src1_d, ids_d, dst_d, ne00, ne01, s01, stride_col_dst,
++                ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
++                ne03, ne3, s03, s13, s3, ids_stride, ctx.stream());
++            break;
++        case GGML_TYPE_Q6_K:
++            launch_mul_mat_vec_dq<GGML_TYPE_Q6_K>(src0->data, src1_d, ids_d, dst_d, ne00, ne01, s01, stride_col_dst,
++                ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
++                ne03, ne3, s03, s13, s3, ids_stride, ctx.stream());
++            break;
++        case GGML_TYPE_IQ1_S:
++            launch_mul_mat_vec_dq<GGML_TYPE_IQ1_S>(src0->data, src1_d, ids_d, dst_d, ne00, ne01, s01, stride_col_dst,
++                ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
++                ne03, ne3, s03, s13, s3, ids_stride, ctx.stream());
++            break;
++        default:
++            GGML_ABORT("unsupported type: %s", ggml_type_name(src0->type));
++    }
++}
+diff --git a/ggml/src/ggml-cuda/mmvdq.cuh b/ggml/src/ggml-cuda/mmvdq.cuh
+new file mode 100644
+index 0000000..ac4e807
+--- /dev/null
++++ b/ggml/src/ggml-cuda/mmvdq.cuh
+@@ -0,0 +1,13 @@
++#pragma once
++
++#include "common.cuh"
++
++// Matrix-vector product with on-the-fly dequantization to float (no int8 dot products).
++// For GPUs below GGML_CUDA_CC_DP4A (Maxwell, sm_5x), where __dp4a is emulated with
++// four byte multiplies and mul_mat_vec_q runs at ~1/4 of memory bandwidth.
++// Batch size 1 only; the caller must check ggml_cuda_should_use_mmvdq() first.
++
++bool ggml_cuda_should_use_mmvdq(enum ggml_type type, int cc, int64_t ncols, int64_t ncols_dst);
++
++void ggml_cuda_mul_mat_vec_dq(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1,
++                              const ggml_tensor * ids, ggml_tensor * dst);
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 4a7a062..14d9fd7 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -9198,6 +9198,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     }
+ #endif
+ 
++    // mmvdq (pre-DP4A float-dequant mat-vec): rows longer than one thread block of units, model shapes
++    for (ggml_type type_a : {GGML_TYPE_Q3_K, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ1_S}) {
++        for (int k : {2304, 5120, 14336}) {
++            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 16, 1, k, {1, 1}, {1, 1}));
++            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 40, 1, k, {2, 1}, {1, 1}));
++            test_cases.emplace_back(new test_mul_mat_id(type_a, GGML_TYPE_F32, 8, 6, false, 48, 1, k));
++        }
++    }
+ #if 1
+     for (ggml_type type_a : base_types) {
+         for (ggml_type type_b : {GGML_TYPE_F32, GGML_TYPE_F16}) {

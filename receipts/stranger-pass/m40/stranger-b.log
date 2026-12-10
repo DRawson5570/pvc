@@ -1,0 +1,121 @@
+
+### 2026-12-09T20:05:54-05:00 clone from the staging bundle
+83cf525 PVC: Paged Virtual Context for llama.cpp
+
+### 2026-12-09T20:05:54-05:00 README Build step 1: bash tools/materialize.sh src/llama.cpp
+Prepared llama.cpp at cc83d7b4824f73cfdda4dfbb47ee39804f71b328 with 18 PVC patches.
+77daef5 Douglas Rawson | PVC: keep session files inside LLAMA_PVC_DIR
+2aae497 Douglas Rawson | CUDA: ILP and multi-row float mat-vec when asked
+34babc8 Douglas Rawson | CUDA: fused hyper-connection and gate kernels when asked
+bcce8ef Douglas Rawson | Qwen4: run fused projections as one mat-vec during decode when asked
+d3edc74 Douglas Rawson | CUDA: fused gate/up mat-vec on pre-Pascal GPUs when asked
+f080e0a Douglas Rawson | CUDA: small-K multi-row quantized mat-vec
+e212558 Douglas Rawson | CUDA: warp-per-row float mat-vec for short rows
+6665df9 Astra | CUDA: grouped stable top-k for long rows
+979730c Astra | CUDA: skip fully masked tiles in the tile flash-attention kernel
+3ee3b44 Astra | CUDA: one thread per row for single-column float gathers
+701ccea Douglas Rawson | PVC: accept a page record that matches the prompt as text
+e754511 Douglas Rawson | Qwen4: normalize pooled index rows on CUDA grid.x
+7c3b2f1 Douglas Rawson | Qwen4: load the qwen4 tokenizer and fused trunk projections
+0cf9b1a Douglas Rawson | PVC: server sessions
+efe9524 Douglas Rawson | PVC: paged virtual context in the engine
+fbce1bd Douglas Rawson | CUDA: float-dequant mat-vec for GPUs without DP4A (mmvdq)
+454a168 Douglas Rawson | CUDA: allow CUDA graphs below Ampere when asked
+98b8362 Douglas Rawson | CUDA: keep CUB argsort input and output keys separate
+
+### 2026-12-09T20:06:00-05:00 README Build step 2: cmake (CUDA archs 52;86, M40 note: CUDA host compiler g++-11)
+configure rc=0
+-- Configuring done (6.6s)
+-- Generating done (0.4s)
+-- Build files have been written to: ~/pvc-stranger-pass-20261209b/build
+
+### 2026-12-09T20:06:07-05:00 README Build step 3: cmake --build build --parallel 8 --target llama-server
+build rc=0
+[100%] Building CXX object tools/server/CMakeFiles/llama-server.dir/main.cpp.o
+[100%] Linking CXX executable ../../bin/llama-server
+[100%] Built target llama-server
+
+### 2026-12-09T20:17:30-05:00 artifacts
+000000000011ad00 T llama_pvc_capture_chunk
+6c2362170a1ce5c3ed9c8df58be9c1216d3d0b8a48df431c265e4af3052f26f0  libggml-base.so
+6c2362170a1ce5c3ed9c8df58be9c1216d3d0b8a48df431c265e4af3052f26f0  libggml-base.so.0
+6c2362170a1ce5c3ed9c8df58be9c1216d3d0b8a48df431c265e4af3052f26f0  libggml-base.so.0.22.0
+8717654fea7eb0e469cef4c5a85feeded8cf30754bddc1ef19dd174b11d884dd  libggml-cpu.so
+8717654fea7eb0e469cef4c5a85feeded8cf30754bddc1ef19dd174b11d884dd  libggml-cpu.so.0
+8717654fea7eb0e469cef4c5a85feeded8cf30754bddc1ef19dd174b11d884dd  libggml-cpu.so.0.22.0
+475f6fff26f22894d66bd56ff1c46d71dbc003b6a68dceeebefbaf10a55d6ab0  libggml-cuda.so
+475f6fff26f22894d66bd56ff1c46d71dbc003b6a68dceeebefbaf10a55d6ab0  libggml-cuda.so.0
+475f6fff26f22894d66bd56ff1c46d71dbc003b6a68dceeebefbaf10a55d6ab0  libggml-cuda.so.0.22.0
+706332c5e6650d88fbd1fce9cc32954de97eff5218fbecf66e53c646f0915d04  libggml.so
+706332c5e6650d88fbd1fce9cc32954de97eff5218fbecf66e53c646f0915d04  libggml.so.0
+706332c5e6650d88fbd1fce9cc32954de97eff5218fbecf66e53c646f0915d04  libggml.so.0.22.0
+1f45a94f6981970389e11b6b2b3e97530f61fbb3f516b6f53cd3475cbd042bdd  libllama-common.so
+1f45a94f6981970389e11b6b2b3e97530f61fbb3f516b6f53cd3475cbd042bdd  libllama-common.so.0
+1f45a94f6981970389e11b6b2b3e97530f61fbb3f516b6f53cd3475cbd042bdd  libllama-common.so.0.3.0
+585c083b16bfc0906c54139c959016047f168998e0d0e1a25eff35933ed1386d  libllama-server-impl.so
+7b11b905bf8aa55efc3a41391fab80512468031fe4247ffcb57caea362fdc432  libllama.so
+7b11b905bf8aa55efc3a41391fab80512468031fe4247ffcb57caea362fdc432  libllama.so.0
+7b11b905bf8aa55efc3a41391fab80512468031fe4247ffcb57caea362fdc432  libllama.so.0.3.0
+5eac6f624321d77557b3f8e4d7da90ba3977114bb0a9916e527892762188c859  libmtmd.so
+5eac6f624321d77557b3f8e4d7da90ba3977114bb0a9916e527892762188c859  libmtmd.so.0
+5eac6f624321d77557b3f8e4d7da90ba3977114bb0a9916e527892762188c859  libmtmd.so.0.3.0
+a24595ceb6bc295dd37accb694930e9fee1507a63120401a6f46030a3e984dac  llama-server
+
+### 2026-12-09T20:17:33-05:00 README Run: install -d -m 700 pvc-store; start server (M40 note: -ngl 99 --n-cpu-moe 40)
+server run1 healthy pid 569892
+
+### 2026-12-09T20:17:37-05:00 python3 tools/session_example.py remember
+ferry-9028bbc589a04623af50fb4be6260585
+Your booking reference LILAC-20820 is confirmed for your winter ferry trip.
+rc=0
+
+### 2026-12-09T20:17:40-05:00 README: wait until the server log shows PVC saved
+0.07.505.881 I slot      release: id  0 | task 0 | PVC saved: 68 cells to ~/pvc-stranger-pass-20261209b/pvc-store/ferry-9028bbc589a04623af50fb4be6260585.pvc (save 0.12s, manifest 0.04s)
+
+### 2026-12-09T20:17:41-05:00 stop the server (Ctrl-C = SIGINT) and start it again
+stopped
+total 130760
+drwx------  2 user user     4096 Dec  9 20:17 .
+drwxrwxr-x 12 user user     4096 Dec  9 20:17 ..
+-rw-------  1 user user 67725620 Dec  9 20:17 ferry-9028bbc589a04623af50fb4be6260585.pvc
+-rw-------  1 user user 66158748 Dec  9 20:17 ferry-9028bbc589a04623af50fb4be6260585.pvc.last.tok
+server run2 healthy pid 569978
+
+### 2026-12-09T20:17:46-05:00 python3 tools/session_example.py recall
+ferry-9028bbc589a04623af50fb4be6260585
+LILAC-20820
+rc=0
+
+### 2026-12-09T20:17:51-05:00 python3 tools/check_session_paths.py --store pvc-store (README: session ids)
+PASS  session_id '../escape' refused  HTTP 400
+PASS  session_id '.hidden' refused  HTTP 400
+PASS  session_id 'a/b' refused  HTTP 400
+PASS  session_id 'xxxxxxxxxxxxxxxxxxxx' refused  HTTP 400
+PASS  /pvc/save {'path': '/tmp/pvc-path-check.pvc'} refused  HTTP 400
+PASS  /pvc/save {'name': '../escape'} refused  HTTP 400
+PASS  /pvc/save {'name': ''} refused  HTTP 400
+PASS  /pvc/load with a path refused  HTTP 400
+PASS  session_id 'paths-check-1796865471' accepted  HTTP 200
+PASS  its page is inside the store  paths-check-1796865471.pvc
+PASS  /pvc/save by name  HTTP 200 {'n_cells': 29}
+PASS  /pvc/load by name  HTTP 200 {'loaded': 29}
+PASS  no other new files outside the expected names  paths-check-1796865471-copy.pvc, paths-check-1796865471.pvc, paths-check-1796865471.pvc.last.tok
+ALL PASS
+rc=0
+total 326756
+drwx------  2 user user     4096 Dec  9 20:17 .
+drwxrwxr-x 12 user user     4096 Dec  9 20:17 ..
+-rw-------  1 user user 68601140 Dec  9 20:17 ferry-9028bbc589a04623af50fb4be6260585.pvc
+-rw-------  1 user user 66158944 Dec  9 20:17 ferry-9028bbc589a04623af50fb4be6260585.pvc.last.tok
+-rw-------  1 user user 66827060 Dec  9 20:17 paths-check-1796865471-copy.pvc
+-rw-------  1 user user 66827060 Dec  9 20:17 paths-check-1796865471.pvc
+-rw-------  1 user user 66158660 Dec  9 20:17 paths-check-1796865471.pvc.last.tok
+
+### 2026-12-09T20:17:57-05:00 server log, second run: PVC lines
+0.04.401.389 I slot   operator(): id  0 | task 0 | PVC loaded: 68 cells from ~/pvc-stranger-pass-20261209b/pvc-store/ferry-9028bbc589a04623af50fb4be6260585.pvc
+0.04.464.079 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 97 prompt tokens, 65 left to decode
+0.04.506.173 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+0.08.163.443 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 65 suffix tokens decoded (saved re-encoding 32 of 97 prompt tokens)
+0.10.013.558 I slot      release: id  0 | task 0 | PVC saved: 106 cells to ~/pvc-stranger-pass-20261209b/pvc-store/ferry-9028bbc589a04623af50fb4be6260585.pvc (save 0.72s, manifest 0.10s)
+0.11.736.620 I slot      release: id  0 | task 15 | PVC saved: 29 cells to ~/pvc-stranger-pass-20261209b/pvc-store/paths-check-1796865471.pvc (save 0.13s, manifest 0.05s)
+STRANGER PASS DONE

@@ -1,0 +1,630 @@
+2026-12-09T19:55:17-05:00
+Docker version 29.1.3, build 29.1.3-0ubuntu3~24.04.2
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.40kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/nvidia/cuda:12.0.1-devel-ubuntu22.04
+#2 DONE 0.5s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/8] FROM docker.io/nvidia/cuda:12.0.1-devel-ubuntu22.04@sha256:0632323ec456b33654d489f3ddd336f3b3ea1c87e6421a91a37f6768e659f08c
+#4 resolve docker.io/nvidia/cuda:12.0.1-devel-ubuntu22.04@sha256:0632323ec456b33654d489f3ddd336f3b3ea1c87e6421a91a37f6768e659f08c 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 764.41kB 0.0s done
+#5 DONE 0.0s
+
+#6 [4/8] WORKDIR /opt/pvc
+#6 CACHED
+
+#7 [3/8] RUN ln -s /usr/local/cuda/lib64/stubs/libcuda.so /usr/local/cuda/lib64/stubs/libcuda.so.1
+#7 CACHED
+
+#8 [2/8] RUN apt-get update && apt-get install -y --no-install-recommends         build-essential ca-certificates git python3-pip libssl-dev     && rm -rf /var/lib/apt/lists/*     && python3 -m pip install --no-cache-dir cmake==3.31.6
+#8 CACHED
+
+#9 [5/8] COPY pins pins
+#9 CACHED
+
+#10 [6/8] COPY patches patches
+#10 DONE 0.0s
+
+#11 [7/8] COPY tools/materialize.sh tools/materialize.sh
+#11 DONE 0.0s
+
+#12 [8/8] RUN git config --global user.email "build@example.invalid" && git config --global user.name "build"     && bash tools/materialize.sh src/llama.cpp     && cmake -S src/llama.cpp -B build -DCMAKE_BUILD_TYPE=Release         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF         -DGGML_NATIVE=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_BMI2=OFF         -DGGML_CUDA=ON -DGGML_CUDA_FA=ON         -DCMAKE_CUDA_ARCHITECTURES="52;86"         -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,/usr/local/cuda/lib64/stubs"     && cmake --build build --parallel "12" --target llama-server     && nm -D build/bin/libllama.so | grep ' T llama_pvc_capture_chunk$'
+#12 5.821 Prepared llama.cpp at cc83d7b4824f73cfdda4dfbb47ee39804f71b328 with 18 PVC patches.
+#12 6.018 -- The C compiler identification is GNU 11.4.0
+#12 6.106 -- The CXX compiler identification is GNU 11.4.0
+#12 6.123 -- Detecting C compiler ABI info
+#12 6.222 -- Detecting C compiler ABI info - done
+#12 6.260 -- Check for working C compiler: /usr/bin/cc - skipped
+#12 6.260 -- Detecting C compile features
+#12 6.262 -- Detecting C compile features - done
+#12 6.284 -- Detecting CXX compiler ABI info
+#12 6.395 -- Detecting CXX compiler ABI info - done
+#12 6.440 -- Check for working CXX compiler: /usr/bin/c++ - skipped
+#12 6.441 -- Detecting CXX compile features
+#12 6.442 -- Detecting CXX compile features - done
+#12 6.452 -- llama.cpp version: 0.3.0-dev
+#12 6.452 CMAKE_BUILD_TYPE=Release
+#12 6.458 -- Found Git: /usr/bin/git (found version "2.34.1")
+#12 6.495 -- The ASM compiler identification is GNU
+#12 6.500 -- Found assembler: /usr/bin/cc
+#12 6.519 -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+#12 6.632 -- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+#12 6.634 -- Found Threads: TRUE
+#12 6.649 -- Warning: ccache not found - consider installing it for faster compilation or disable this warning with GGML_CCACHE=OFF
+#12 6.673 -- CMAKE_SYSTEM_PROCESSOR: x86_64
+#12 6.673 -- GGML_SYSTEM_ARCH: x86
+#12 7.080 -- Found OpenMP_C: -fopenmp (found version "4.5")
+#12 7.214 -- Found OpenMP_CXX: -fopenmp (found version "4.5")
+#12 7.215 -- Found OpenMP: TRUE (found version "4.5")
+#12 7.220 -- Including CPU backend
+#12 7.221 -- x86 detected
+#12 7.221 -- Adding CPU backend variant ggml-cpu: -msse4.2;-mf16c;-mavx GGML_SSE42;GGML_F16C;GGML_AVX
+#12 7.256 -- Found CUDAToolkit: /usr/local/cuda/targets/x86_64-linux/include (found version "12.0.140")
+#12 7.333 -- CUDA Toolkit found
+#12 9.144 -- The CUDA compiler identification is NVIDIA 12.0.140 with host compiler GNU 11.4.0
+#12 9.162 -- Detecting CUDA compiler ABI info
+#12 11.53 -- Detecting CUDA compiler ABI info - done
+#12 11.61 -- Check for working CUDA compiler: /usr/local/cuda/bin/nvcc - skipped
+#12 11.62 -- Detecting CUDA compile features
+#12 11.62 -- Detecting CUDA compile features - done
+#12 11.63 -- Using CMAKE_CUDA_ARCHITECTURES=52;86 CMAKE_CUDA_ARCHITECTURES_NATIVE=No CUDA devices found.-real
+#12 11.63 -- Found NCCL: /usr/lib/x86_64-linux-gnu/libnccl.so
+#12 11.68 -- CUDA host compiler is GNU 11.4.0
+#12 11.68 -- Including CUDA backend
+#12 11.69 -- ggml version: 0.22.0
+#12 11.69 -- ggml commit:  1204590
+#12 11.71 -- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.2")
+#12 11.71 -- Performing Test OPENSSL_VERSION_SUPPORTED
+#12 11.80 -- Performing Test OPENSSL_VERSION_SUPPORTED - Success
+#12 11.80 -- OpenSSL found: 3.0.2
+#12 11.84 -- Generating embedded license file for target: llama-app
+#12 11.85 -- Configuring done (5.9s)
+#12 12.16 -- Generating done (0.3s)
+#12 12.16 -- Build files have been written to: /opt/pvc/build
+#12 12.35 [  0%] Building CXX object vendor/hash/CMakeFiles/vendor-hash.dir/hash.cpp.o
+#12 12.35 [  0%] Building C object vendor/hash/CMakeFiles/vendor-hash.dir/xxhash/xxhash.c.o
+#12 12.35 [  0%] Building CXX object vendor/cpp-httplib/CMakeFiles/cpp-httplib.dir/httplib.cpp.o
+#12 12.35 [  1%] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o
+#12 12.35 [  1%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o
+#12 12.35 [  1%] Building CXX object vendor/hash/CMakeFiles/vendor-hash.dir/sha1/sha1.c.o
+#12 12.35 [  1%] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o
+#12 12.35 [  1%] Building CXX object tools/ui/CMakeFiles/llama-ui-embed.dir/embed.cpp.o
+#12 12.35 [  1%] Building C object vendor/hash/CMakeFiles/vendor-hash.dir/sha256/sha256.c.o
+#12 12.35 [  1%] Building CXX object common/CMakeFiles/llama-common-base.dir/build-info.cpp.o
+#12 12.35 [  1%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o
+#12 12.35 [  1%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o
+#12 12.64 [  2%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o
+#12 12.65 [  2%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o
+#12 12.69 [  2%] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o
+#12 12.74 [  2%] Linking CXX static library libllama-common-base.a
+#12 12.76 [  2%] Built target llama-common-base
+#12 12.77 [  2%] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o
+#12 13.72 [  3%] Linking CXX static library libvendor-hash.a
+#12 13.74 [  3%] Built target vendor-hash
+#12 14.72 [  3%] Linking CXX executable llama-ui-embed
+#12 14.79 [  3%] Built target llama-ui-embed
+#12 14.80 [  3%] Provisioning UI assets
+#12 14.80 CMake Warning at /opt/pvc/src/llama.cpp/scripts/ui-assets.cmake:359 (message):
+#12 14.80   UI: no assets available - building without an embedded UI.  In a
+#12 14.80   disconnected environment, download the pre-built UI from a llama.cpp
+#12 14.80   release at https://github.com/ggml-org/llama.cpp/releases and extract to
+#12 14.80   tools/ui/dist.
+#12 14.80 
+#12 14.80 
+#12 14.80 embed: write output file /opt/pvc/build/tools/ui/ui.h
+#12 14.80 embed: write output file /opt/pvc/build/tools/ui/ui.cpp
+#12 14.81 [  3%] Built target llama-ui-assets
+#12 14.82 [  4%] Building CXX object tools/ui/CMakeFiles/llama-ui.dir/ui.cpp.o
+#12 15.09 [  4%] Linking CXX static library libllama-ui.a
+#12 15.11 [  4%] Built target llama-ui
+#12 19.82 [  4%] Linking CXX shared library ../../bin/libggml-base.so
+#12 19.92 [  4%] Built target ggml-base
+#12 19.94 [  5%] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.c.o
+#12 19.94 [  5%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o
+#12 19.94 [  5%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
+#12 19.94 [  5%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/hbm.cpp.o
+#12 19.94 [  5%] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/quants.c.o
+#12 19.94 [  5%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/traits.cpp.o
+#12 19.94 [  6%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/amx.cpp.o
+#12 19.94 [  6%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/mmq.cpp.o
+#12 19.94 [  6%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+#12 19.94 [  6%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o
+#12 19.95 [  7%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o
+#12 19.96 [  7%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
+#12 20.92 [  8%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o
+#12 21.10 [  8%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/llamafile/sgemm.cpp.o
+#12 21.18 [  8%] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/x86/quants.c.o
+#12 21.19 [  8%] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/x86/repack.cpp.o
+#12 21.44 [  8%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o
+#12 21.45 [  8%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o
+#12 21.93 [  8%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o
+#12 22.24 [  8%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o
+#12 22.68 [  8%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o
+#12 22.70 [ 10%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o
+#12 23.67 [ 10%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o
+#12 26.34 [ 10%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o
+#12 27.23 [ 10%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o
+#12 28.03 [ 10%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o
+#12 28.52 [ 11%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o
+#12 29.02 [ 11%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o
+#12 29.38 [ 11%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o
+#12 30.00 [ 11%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o
+#12 30.80 [ 11%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o
+#12 31.84 [ 11%] Linking CXX shared library ../../bin/libggml-cpu.so
+#12 31.97 [ 11%] Built target ggml-cpu
+#12 31.98 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o
+#12 33.69 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o
+#12 35.21 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o
+#12 35.92 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o
+#12 36.44 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diagmask.cu.o
+#12 36.98 [ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o
+#12 37.53 [ 13%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o
+#12 37.98 [ 13%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o
+#12 41.33 [ 13%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o
+#12 41.83 [ 13%] Linking CXX static library libcpp-httplib.a
+#12 41.87 [ 13%] Built target cpp-httplib
+#12 41.87 [ 13%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o
+#12 42.81 [ 13%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o
+#12 43.14 [ 14%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o
+#12 43.61 [ 14%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o
+#12 44.04 [ 14%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o
+#12 44.72 [ 14%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/hc-fuse.cu.o
+#12 44.96 [ 14%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o
+#12 47.61 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o
+#12 48.43 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o
+#12 49.53 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o
+#12 51.99 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o
+#12 52.10 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o
+#12 52.41 [ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvdq.cu.o
+#12 53.14 [ 16%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o
+#12 57.19 [ 16%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o
+#12 58.27 In static member function ‘static _Tp* std::__copy_move<_IsMove, true, std::random_access_iterator_tag>::__copy_m(const _Tp*, const _Tp*, _Tp*) [with _Tp = ggml_op; bool _IsMove = false]’,
+#12 58.27     inlined from ‘_OI std::__copy_move_a2(_II, _II, _OI) [with bool _IsMove = false; _II = const ggml_op*; _OI = ggml_op*]’ at /usr/include/c++/11/bits/stl_algobase.h:494:141,
+#12 58.27     inlined from ‘_OI std::__copy_move_a1(_II, _II, _OI) [with bool _IsMove = false; _II = const ggml_op*; _OI = ggml_op*]’ at /usr/include/c++/11/bits/stl_algobase.h:522:40,
+#12 58.27     inlined from ‘_OI std::__copy_move_a(_II, _II, _OI) [with bool _IsMove = false; _II = const ggml_op*; _OI = ggml_op*]’ at /usr/include/c++/11/bits/stl_algobase.h:529:25,
+#12 58.27     inlined from ‘_OI std::copy(_II, _II, _OI) [with _II = const ggml_op*; _OI = ggml_op*]’ at /usr/include/c++/11/bits/stl_algobase.h:619:64,
+#12 58.27     inlined from ‘static _ForwardIterator std::__uninitialized_copy<true>::__uninit_copy(_InputIterator, _InputIterator, _ForwardIterator) [with _InputIterator = const ggml_op*; _ForwardIterator = ggml_op*]’ at /usr/include/c++/11/bits/stl_uninitialized.h:110:19,
+#12 58.27     inlined from ‘_ForwardIterator std::uninitialized_copy(_InputIterator, _InputIterator, _ForwardIterator) [with _InputIterator = const ggml_op*; _ForwardIterator = ggml_op*]’ at /usr/include/c++/11/bits/stl_uninitialized.h:148:131,
+#12 58.27     inlined from ‘_ForwardIterator std::__uninitialized_copy_a(_InputIterator, _InputIterator, _ForwardIterator, std::allocator<_Tp>&) [with _InputIterator = const ggml_op*; _ForwardIterator = ggml_op*; _Tp = ggml_op]’ at /usr/include/c++/11/bits/stl_uninitialized.h:333:33,
+#12 58.27     inlined from ‘void std::vector<_Tp, _Alloc>::_M_range_insert(std::vector<_Tp, _Alloc>::iterator, _ForwardIterator, _ForwardIterator, std::forward_iterator_tag) [with _ForwardIterator = const ggml_op*; _Tp = ggml_op; _Alloc = std::allocator<ggml_op>]’ at /usr/include/c++/11/bits/vector.tcc:751:28,
+#12 58.27     inlined from ‘std::vector<_Tp, _Alloc>::iterator std::vector<_Tp, _Alloc>::insert(std::vector<_Tp, _Alloc>::const_iterator, std::initializer_list<_Tp>) [with _Tp = ggml_op; _Alloc = std::allocator<ggml_op>]’ at /usr/include/c++/11/bits/stl_vector.h:1313:16,
+#12 58.27     inlined from ‘int ggml_cuda_try_fuse(ggml_backend_cuda_context*, ggml_cgraph*, int)’ at /opt/pvc/src/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu:3625:11:
+#12 58.27 /usr/include/c++/11/bits/stl_algobase.h:431:25: warning: ‘void* __builtin_memcpy(void*, const void*, long unsigned int)’ writing 20 bytes into a region of size 4 overflows the destination [-Wstringop-overflow=]
+#12 58.27   431 |             __builtin_memmove(__result, __first, sizeof(_Tp) * _Num);
+#12 58.27       |             ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#12 58.27 /usr/include/c++/11/ext/new_allocator.h: In function ‘int ggml_cuda_try_fuse(ggml_backend_cuda_context*, ggml_cgraph*, int)’:
+#12 58.27 /usr/include/c++/11/ext/new_allocator.h:127:49: note: at offset [24, 28] into destination object of size [24, 28] allocated by ‘operator new’
+#12 58.27   127 |         return static_cast<_Tp*>(::operator new(__n * sizeof(_Tp)));
+#12 58.27       |                                   ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+#12 58.27 /usr/include/c++/11/ext/new_allocator.h:127:49: note: at offset [20, 24] into destination object of size [20, 24] allocated by ‘operator new’
+#12 58.27   127 |         return static_cast<_Tp*>(::operator new(__n * sizeof(_Tp)));
+#12 58.27       |                                   ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+#12 60.10 [ 16%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o
+#12 60.51 [ 16%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o
+#12 60.65 [ 16%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o
+#12 61.35 [ 17%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o
+#12 62.49 [ 17%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o
+#12 62.73 [ 17%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o
+#12 67.43 [ 17%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o
+#12 67.65 [ 17%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o
+#12 67.81 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o
+#12 68.62 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o
+#12 69.61 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o
+#12 69.92 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o
+#12 69.96 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o
+#12 71.50 [ 18%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o
+#12 74.59 [ 20%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o
+#12 74.86 [ 20%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o
+#12 75.85 [ 20%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o
+#12 77.19 [ 20%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o
+#12 77.98 [ 20%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o
+#12 78.62 [ 21%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o
+#12 80.72 [ 21%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o
+#12 81.74 [ 21%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o
+#12 82.21 [ 21%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o
+#12 82.82 [ 21%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o
+#12 85.21 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o
+#12 88.05 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o
+#12 89.08 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o
+#12 90.01 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o
+#12 90.94 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o
+#12 93.31 [ 22%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq112-dv112.cu.o
+#12 93.38 [ 23%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq128-dv128.cu.o
+#12 95.15 [ 23%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq192-dv128.cu.o
+#12 95.19 [ 23%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq256-dv256.cu.o
+#12 97.13 [ 23%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq320-dv256.cu.o
+#12 97.58 [ 23%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq40-dv40.cu.o
+#12 99.29 [ 24%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq512-dv512.cu.o
+#12 99.51 [ 24%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq576-dv512.cu.o
+#12 100.8 [ 24%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq64-dv64.cu.o
+#12 102.3 [ 24%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq72-dv72.cu.o
+#12 111.1 [ 24%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq80-dv80.cu.o
+#12 126.9 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-dkq96-dv96.cu.o
+#12 131.1 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_1-ncols2_16.cu.o
+#12 137.3 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_1-ncols2_32.cu.o
+#12 141.5 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_1-ncols2_8.cu.o
+#12 142.7 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_1.cu.o
+#12 142.9 [ 25%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_2.cu.o
+#12 147.7 [ 26%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_16-ncols2_4.cu.o
+#12 147.8 [ 26%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_2-ncols2_16.cu.o
+#12 150.7 [ 26%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_2-ncols2_32.cu.o
+#12 154.9 [ 26%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_2-ncols2_4.cu.o
+#12 164.0 [ 26%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_2-ncols2_8.cu.o
+#12 167.6 [ 27%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_1.cu.o
+#12 170.0 [ 27%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_32-ncols2_2.cu.o
+#12 182.8 [ 27%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_4-ncols2_16.cu.o
+#12 185.0 [ 27%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_4-ncols2_2.cu.o
+#12 185.5 [ 27%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_4-ncols2_4.cu.o
+#12 186.9 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_4-ncols2_8.cu.o
+#12 191.0 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_64-ncols2_1.cu.o
+#12 191.8 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_8-ncols2_1.cu.o
+#12 197.9 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_8-ncols2_2.cu.o
+#12 199.4 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_8-ncols2_4.cu.o
+#12 200.8 [ 28%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-ncols1_8-ncols2_8.cu.o
+#12 209.2 [ 30%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o
+#12 220.7 [ 30%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o
+#12 221.6 [ 30%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o
+#12 228.7 [ 30%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o
+#12 228.8 [ 30%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o
+#12 235.9 [ 31%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o
+#12 237.7 [ 31%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o
+#12 243.6 [ 31%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o
+#12 253.6 [ 31%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o
+#12 258.4 [ 31%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o
+#12 261.1 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o
+#12 261.5 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o
+#12 271.4 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o
+#12 284.9 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o
+#12 286.0 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o
+#12 287.1 [ 32%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o
+#12 290.7 [ 33%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o
+#12 293.2 [ 33%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o
+#12 293.8 [ 33%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o
+#12 297.8 [ 33%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o
+#12 310.8 [ 33%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o
+#12 314.5 [ 34%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o
+#12 315.2 [ 34%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o
+#12 320.8 [ 34%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o
+#12 337.4 [ 34%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o
+#12 340.4 [ 34%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o
+#12 343.3 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o
+#12 345.1 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o
+#12 347.1 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o
+#12 352.3 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o
+#12 352.8 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o
+#12 353.5 [ 35%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o
+#12 354.7 [ 36%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o
+#12 361.8 [ 36%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o
+#12 363.9 [ 36%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o
+#12 366.9 [ 36%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o
+#12 369.0 [ 36%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o
+#12 370.2 [ 37%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o
+#12 372.5 [ 37%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o
+#12 374.4 [ 37%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o
+#12 375.2 [ 37%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o
+#12 376.2 [ 37%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o
+#12 414.1 [ 38%] Linking CUDA shared library ../../../bin/libggml-cuda.so
+#12 415.5 [ 38%] Built target ggml-cuda
+#12 415.5 [ 38%] Building CXX object ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+#12 415.5 [ 38%] Building CXX object ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o
+#12 417.4 [ 38%] Linking CXX shared library ../../bin/libggml.so
+#12 417.5 [ 38%] Built target ggml
+#12 417.5 [ 38%] Building CXX object src/CMakeFiles/llama.dir/llama.cpp.o
+#12 417.5 [ 38%] Building CXX object src/CMakeFiles/llama.dir/llama-adapter.cpp.o
+#12 417.5 [ 38%] Building CXX object src/CMakeFiles/llama.dir/llama-arch.cpp.o
+#12 417.6 [ 38%] Building CXX object src/CMakeFiles/llama.dir/llama-batch.cpp.o
+#12 417.6 [ 38%] Building CXX object src/CMakeFiles/llama.dir/llama-chat.cpp.o
+#12 417.6 [ 40%] Building CXX object src/CMakeFiles/llama.dir/llama-cparams.cpp.o
+#12 417.6 [ 40%] Building CXX object src/CMakeFiles/llama.dir/llama-context.cpp.o
+#12 417.6 [ 40%] Building CXX object src/CMakeFiles/llama.dir/llama-grammar.cpp.o
+#12 417.6 [ 40%] Building CXX object src/CMakeFiles/llama.dir/llama-graph.cpp.o
+#12 417.6 [ 40%] Building CXX object src/CMakeFiles/llama.dir/llama-hparams.cpp.o
+#12 417.6 [ 41%] Building CXX object src/CMakeFiles/llama.dir/llama-impl.cpp.o
+#12 417.6 [ 41%] Building CXX object src/CMakeFiles/llama.dir/llama-io.cpp.o
+#12 417.7 [ 41%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache.cpp.o
+#12 417.9 [ 41%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache-iswa.cpp.o
+#12 418.4 [ 41%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache-dsa.cpp.o
+#12 418.4 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache-dsa-iswa.cpp.o
+#12 419.9 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache-msa.cpp.o
+#12 420.3 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o
+#12 420.3 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-memory.cpp.o
+#12 420.4 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-memory-hybrid.cpp.o
+#12 420.6 [ 42%] Building CXX object src/CMakeFiles/llama.dir/llama-memory-hybrid-iswa.cpp.o
+#12 420.6 [ 43%] Building CXX object src/CMakeFiles/llama.dir/llama-memory-hybrid-idx.cpp.o
+#12 420.7 [ 43%] Building CXX object src/CMakeFiles/llama.dir/llama-memory-recurrent.cpp.o
+#12 421.1 [ 43%] Building CXX object src/CMakeFiles/llama.dir/llama-mmap.cpp.o
+#12 421.4 [ 43%] Building CXX object src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
+#12 422.4 [ 43%] Building CXX object src/CMakeFiles/llama.dir/llama-model-saver.cpp.o
+#12 422.4 [ 44%] Building CXX object src/CMakeFiles/llama.dir/llama-model.cpp.o
+#12 423.1 [ 44%] Building CXX object src/CMakeFiles/llama.dir/llama-quant.cpp.o
+#12 423.5 [ 44%] Building CXX object src/CMakeFiles/llama.dir/llama-sampler.cpp.o
+#12 423.6 [ 44%] Building CXX object src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+#12 423.6 [ 44%] Building CXX object src/CMakeFiles/llama.dir/unicode-data.cpp.o
+#12 424.2 [ 45%] Building CXX object src/CMakeFiles/llama.dir/unicode.cpp.o
+#12 424.4 [ 45%] Building CXX object src/CMakeFiles/llama.dir/models/afmoe.cpp.o
+#12 425.5 [ 45%] Building CXX object src/CMakeFiles/llama.dir/models/apertus.cpp.o
+#12 425.9 [ 45%] Building CXX object src/CMakeFiles/llama.dir/models/arcee.cpp.o
+#12 426.1 [ 45%] Building CXX object src/CMakeFiles/llama.dir/models/arctic.cpp.o
+#12 426.1 [ 45%] Building CXX object src/CMakeFiles/llama.dir/models/arwkv7.cpp.o
+#12 426.9 [ 46%] Building CXX object src/CMakeFiles/llama.dir/models/baichuan.cpp.o
+#12 427.0 [ 46%] Building CXX object src/CMakeFiles/llama.dir/models/bailingmoe.cpp.o
+#12 427.4 [ 46%] Building CXX object src/CMakeFiles/llama.dir/models/bailingmoe2.cpp.o
+#12 427.6 [ 46%] Building CXX object src/CMakeFiles/llama.dir/models/bailingmoe3.cpp.o
+#12 427.6 [ 46%] Building CXX object src/CMakeFiles/llama.dir/models/bert.cpp.o
+#12 428.3 [ 47%] Building CXX object src/CMakeFiles/llama.dir/models/bitnet.cpp.o
+#12 428.5 [ 47%] Building CXX object src/CMakeFiles/llama.dir/models/bloom.cpp.o
+#12 428.6 [ 47%] Building CXX object src/CMakeFiles/llama.dir/models/chameleon.cpp.o
+#12 429.0 [ 47%] Building CXX object src/CMakeFiles/llama.dir/models/chatglm.cpp.o
+#12 429.2 [ 47%] Building CXX object src/CMakeFiles/llama.dir/models/clip.cpp.o
+#12 429.5 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/codeshell.cpp.o
+#12 429.8 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/cogvlm.cpp.o
+#12 430.0 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/cohere2.cpp.o
+#12 430.2 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/cohere2moe.cpp.o
+#12 430.5 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/command-r.cpp.o
+#12 430.5 [ 48%] Building CXX object src/CMakeFiles/llama.dir/models/dbrx.cpp.o
+#12 431.0 [ 50%] Building CXX object src/CMakeFiles/llama.dir/models/deci.cpp.o
+#12 431.3 [ 50%] Building CXX object src/CMakeFiles/llama.dir/models/deepseek.cpp.o
+#12 431.5 [ 50%] Building CXX object src/CMakeFiles/llama.dir/models/deepseek2.cpp.o
+#12 431.5 [ 50%] Building CXX object src/CMakeFiles/llama.dir/models/deepseek2ocr.cpp.o
+#12 431.5 [ 50%] Building CXX object src/CMakeFiles/llama.dir/models/deepseek32.cpp.o
+#12 431.6 [ 51%] Building CXX object src/CMakeFiles/llama.dir/models/deepseek4.cpp.o
+#12 432.0 [ 51%] Building CXX object src/CMakeFiles/llama.dir/models/delta-net-base.cpp.o
+#12 432.0 [ 51%] Building CXX object src/CMakeFiles/llama.dir/models/dflash.cpp.o
+#12 432.0 [ 51%] Building CXX object src/CMakeFiles/llama.dir/models/dots1.cpp.o
+#12 432.5 [ 51%] Building CXX object src/CMakeFiles/llama.dir/models/dots3note.cpp.o
+#12 432.8 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/dream.cpp.o
+#12 432.8 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/eagle3.cpp.o
+#12 432.9 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/ernie4-5-moe.cpp.o
+#12 433.3 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/ernie4-5.cpp.o
+#12 433.5 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/eurobert.cpp.o
+#12 433.5 [ 52%] Building CXX object src/CMakeFiles/llama.dir/models/exaone-moe.cpp.o
+#12 433.6 [ 53%] Building CXX object src/CMakeFiles/llama.dir/models/exaone.cpp.o
+#12 434.1 [ 53%] Building CXX object src/CMakeFiles/llama.dir/models/exaone4.cpp.o
+#12 434.2 [ 53%] Building CXX object src/CMakeFiles/llama.dir/models/falcon-h1.cpp.o
+#12 434.3 [ 53%] Building CXX object src/CMakeFiles/llama.dir/models/falcon.cpp.o
+#12 434.4 [ 53%] Building CXX object src/CMakeFiles/llama.dir/models/gemma-embedding.cpp.o
+#12 434.4 [ 54%] Building CXX object src/CMakeFiles/llama.dir/models/gemma.cpp.o
+#12 434.5 [ 54%] Building CXX object src/CMakeFiles/llama.dir/models/gemma2.cpp.o
+#12 434.8 [ 54%] Building CXX object src/CMakeFiles/llama.dir/models/gemma3.cpp.o
+#12 434.9 [ 54%] Building CXX object src/CMakeFiles/llama.dir/models/gemma3n.cpp.o
+#12 435.0 [ 54%] Building CXX object src/CMakeFiles/llama.dir/models/gemma4-assistant.cpp.o
+#12 435.1 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/gemma4.cpp.o
+#12 435.1 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/glm-dsa.cpp.o
+#12 435.3 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/glm4-moe.cpp.o
+#12 435.7 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/glm4.cpp.o
+#12 435.7 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/gpt2.cpp.o
+#12 435.8 [ 55%] Building CXX object src/CMakeFiles/llama.dir/models/gptneox.cpp.o
+#12 435.9 [ 56%] Building CXX object src/CMakeFiles/llama.dir/models/granite-hybrid.cpp.o
+#12 435.9 [ 56%] Building CXX object src/CMakeFiles/llama.dir/models/granite-moe.cpp.o
+#12 436.0 [ 56%] Building CXX object src/CMakeFiles/llama.dir/models/granite-swa.cpp.o
+#12 436.4 [ 56%] Building CXX object src/CMakeFiles/llama.dir/models/granite-switch.cpp.o
+#12 436.5 [ 56%] Building CXX object src/CMakeFiles/llama.dir/models/granite.cpp.o
+#12 436.6 [ 57%] Building CXX object src/CMakeFiles/llama.dir/models/grok.cpp.o
+#12 436.7 [ 57%] Building CXX object src/CMakeFiles/llama.dir/models/grovemoe.cpp.o
+#12 437.1 [ 57%] Building CXX object src/CMakeFiles/llama.dir/models/hunyuan-dense.cpp.o
+#12 437.2 [ 57%] Building CXX object src/CMakeFiles/llama.dir/models/hunyuan-moe.cpp.o
+#12 437.2 [ 57%] Building CXX object src/CMakeFiles/llama.dir/models/hunyuan-vl.cpp.o
+#12 437.2 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/hy-v3.cpp.o
+#12 437.3 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/internlm2.cpp.o
+#12 437.4 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/jais.cpp.o
+#12 437.5 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/jais2.cpp.o
+#12 437.8 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/jamba.cpp.o
+#12 438.2 [ 58%] Building CXX object src/CMakeFiles/llama.dir/models/jina-bert-v2.cpp.o
+#12 438.2 [ 60%] Building CXX object src/CMakeFiles/llama.dir/models/jina-bert-v3.cpp.o
+#12 438.3 [ 60%] Building CXX object src/CMakeFiles/llama.dir/models/kimi-k3.cpp.o
+#12 438.4 [ 60%] Building CXX object src/CMakeFiles/llama.dir/models/kimi-linear.cpp.o
+#12 438.5 [ 60%] Building CXX object src/CMakeFiles/llama.dir/models/laguna.cpp.o
+#12 438.7 [ 60%] Building CXX object src/CMakeFiles/llama.dir/models/lfm2.cpp.o
+#12 438.7 [ 61%] Building CXX object src/CMakeFiles/llama.dir/models/lfm2moe.cpp.o
+#12 438.7 [ 61%] Building CXX object src/CMakeFiles/llama.dir/models/llada-moe.cpp.o
+#12 438.9 [ 61%] Building CXX object src/CMakeFiles/llama.dir/models/llada.cpp.o
+#12 438.9 [ 61%] Building CXX object src/CMakeFiles/llama.dir/models/llama-embed.cpp.o
+#12 439.0 [ 61%] Building CXX object src/CMakeFiles/llama.dir/models/llama.cpp.o
+#12 439.3 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/llama4.cpp.o
+#12 439.6 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/maincoder.cpp.o
+#12 439.7 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/mamba-base.cpp.o
+#12 440.0 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/mamba.cpp.o
+#12 440.0 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/mamba2.cpp.o
+#12 440.1 [ 62%] Building CXX object src/CMakeFiles/llama.dir/models/mellum.cpp.o
+#12 440.2 [ 63%] Building CXX object src/CMakeFiles/llama.dir/models/mimo2.cpp.o
+#12 440.3 [ 63%] Building CXX object src/CMakeFiles/llama.dir/models/minicpm.cpp.o
+#12 440.4 [ 63%] Building CXX object src/CMakeFiles/llama.dir/models/minicpm3.cpp.o
+#12 440.4 [ 63%] Building CXX object src/CMakeFiles/llama.dir/models/minimax-01.cpp.o
+#12 440.5 [ 63%] Building CXX object src/CMakeFiles/llama.dir/models/minimax-m2.cpp.o
+#12 440.7 [ 64%] Building CXX object src/CMakeFiles/llama.dir/models/minimax-m3.cpp.o
+#12 440.9 [ 64%] Building CXX object src/CMakeFiles/llama.dir/models/mistral3.cpp.o
+#12 441.2 [ 64%] Building CXX object src/CMakeFiles/llama.dir/models/mistral4.cpp.o
+#12 441.2 [ 64%] Building CXX object src/CMakeFiles/llama.dir/models/modern-bert.cpp.o
+#12 441.5 [ 64%] Building CXX object src/CMakeFiles/llama.dir/models/mpt.cpp.o
+#12 441.5 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/muse-glimmer.cpp.o
+#12 441.7 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/nanbeige.cpp.o
+#12 441.8 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/nemotron-h-moe.cpp.o
+#12 441.9 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/nemotron-h.cpp.o
+#12 442.0 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/nemotron.cpp.o
+#12 442.0 [ 65%] Building CXX object src/CMakeFiles/llama.dir/models/neo-bert.cpp.o
+#12 442.3 [ 66%] Building CXX object src/CMakeFiles/llama.dir/models/nomic-bert-moe.cpp.o
+#12 442.5 [ 66%] Building CXX object src/CMakeFiles/llama.dir/models/nomic-bert.cpp.o
+#12 442.5 [ 66%] Building CXX object src/CMakeFiles/llama.dir/models/olmo.cpp.o
+#12 442.7 [ 66%] Building CXX object src/CMakeFiles/llama.dir/models/olmo2.cpp.o
+#12 442.7 [ 66%] Building CXX object src/CMakeFiles/llama.dir/models/olmoe.cpp.o
+#12 443.0 [ 67%] Building CXX object src/CMakeFiles/llama.dir/models/openai-moe.cpp.o
+#12 443.0 [ 67%] Building CXX object src/CMakeFiles/llama.dir/models/openelm.cpp.o
+#12 443.2 [ 67%] Building CXX object src/CMakeFiles/llama.dir/models/orion.cpp.o
+#12 443.3 [ 67%] Building CXX object src/CMakeFiles/llama.dir/models/paddleocr.cpp.o
+#12 443.5 [ 67%] Building CXX object src/CMakeFiles/llama.dir/models/pangu-embed.cpp.o
+#12 443.5 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/phi2.cpp.o
+#12 443.5 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/phi3.cpp.o
+#12 443.7 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/phimoe.cpp.o
+#12 443.9 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/plamo.cpp.o
+#12 444.0 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/plamo2.cpp.o
+#12 444.2 [ 68%] Building CXX object src/CMakeFiles/llama.dir/models/plamo3.cpp.o
+#12 444.3 [ 70%] Building CXX object src/CMakeFiles/llama.dir/models/plm.cpp.o
+#12 444.4 [ 70%] Building CXX object src/CMakeFiles/llama.dir/models/pockettts.cpp.o
+#12 444.5 [ 70%] Building CXX object src/CMakeFiles/llama.dir/models/qwen.cpp.o
+#12 444.7 [ 70%] Building CXX object src/CMakeFiles/llama.dir/models/qwen2.cpp.o
+#12 444.8 [ 70%] Building CXX object src/CMakeFiles/llama.dir/models/qwen2moe.cpp.o
+#12 444.9 [ 71%] Building CXX object src/CMakeFiles/llama.dir/models/qwen2vl.cpp.o
+#12 445.0 [ 71%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3.cpp.o
+#12 445.1 [ 71%] Building CXX object src/CMakeFiles/llama.dir/models/qwen35.cpp.o
+#12 445.2 [ 71%] Building CXX object src/CMakeFiles/llama.dir/models/qwen35moe.cpp.o
+#12 445.4 [ 71%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3moe.cpp.o
+#12 445.7 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3next.cpp.o
+#12 445.8 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3tts.cpp.o
+#12 445.8 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3vl.cpp.o
+#12 445.9 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/qwen3vlmoe.cpp.o
+#12 446.0 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/qwen4exp.cpp.o
+#12 446.2 [ 72%] Building CXX object src/CMakeFiles/llama.dir/models/refact.cpp.o
+#12 446.3 [ 73%] Building CXX object src/CMakeFiles/llama.dir/models/rnd1.cpp.o
+#12 446.4 [ 73%] Building CXX object src/CMakeFiles/llama.dir/models/rwkv6-base.cpp.o
+#12 446.4 [ 73%] Building CXX object src/CMakeFiles/llama.dir/models/rwkv6.cpp.o
+#12 447.4 [ 73%] Building CXX object src/CMakeFiles/llama.dir/models/rwkv6qwen2.cpp.o
+#12 447.4 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/rwkv7.cpp.o
+#12 447.4 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/rwkv7-base.cpp.o
+#12 447.4 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/seed-oss.cpp.o
+#12 447.4 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/smallthinker.cpp.o
+#12 447.5 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/smollm3.cpp.o
+#12 447.5 [ 74%] Building CXX object src/CMakeFiles/llama.dir/models/stablelm.cpp.o
+#12 447.7 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/starcoder.cpp.o
+#12 447.9 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/starcoder2.cpp.o
+#12 448.1 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/step35.cpp.o
+#12 448.1 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/t5.cpp.o
+#12 448.9 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/t5encoder.cpp.o
+#12 449.2 [ 75%] Building CXX object src/CMakeFiles/llama.dir/models/talkie.cpp.o
+#12 449.2 [ 76%] Building CXX object src/CMakeFiles/llama.dir/models/xverse.cpp.o
+#12 449.2 [ 76%] Building CXX object src/CMakeFiles/llama.dir/models/wavtokenizer-dec.cpp.o
+#12 450.6 [ 76%] Linking CXX shared library ../bin/libllama.so
+#12 450.9 [ 76%] Built target llama
+#12 450.9 [ 76%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/mtmd.cpp.o
+#12 450.9 [ 77%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/mtmd-image.cpp.o
+#12 450.9 [ 77%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/mtmd-audio.cpp.o
+#12 450.9 [ 77%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/mtmd-helper.cpp.o
+#12 450.9 [ 77%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/mtmd-helper-gen.cpp.o
+#12 450.9 [ 77%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/clip.cpp.o
+#12 450.9 [ 78%] Building CXX object common/CMakeFiles/llama-common.dir/arg.cpp.o
+#12 450.9 [ 80%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/conformer.cpp.o
+#12 450.9 [ 80%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/cogvlm.cpp.o
+#12 450.9 [ 80%] Building CXX object common/CMakeFiles/llama-common.dir/chat-auto-parser-generator.cpp.o
+#12 450.9 [ 80%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/dots3note.cpp.o
+#12 450.9 [ 80%] Building CXX object common/CMakeFiles/llama-common.dir/chat-auto-parser-helpers.cpp.o
+#12 452.5 [ 80%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/dotsocr.cpp.o
+#12 452.5 [ 80%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/exaone4_5.cpp.o
+#12 452.5 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/gemma4a.cpp.o
+#12 454.0 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/gemma4v.cpp.o
+#12 454.0 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/gemma4ua.cpp.o
+#12 454.1 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/gemma4uv.cpp.o
+#12 454.6 [ 81%] Building CXX object common/CMakeFiles/llama-common.dir/chat-diff-analyzer.cpp.o
+#12 454.6 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/glm4v.cpp.o
+#12 454.6 [ 81%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/granite-speech.cpp.o
+#12 454.7 [ 82%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/granite4-vision.cpp.o
+#12 455.5 [ 82%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/hunyuanvl.cpp.o
+#12 455.6 [ 82%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/internvl.cpp.o
+#12 455.6 [ 82%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/kimivl.cpp.o
+#12 456.2 [ 82%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/kimik25.cpp.o
+#12 456.2 [ 82%] Building CXX object common/CMakeFiles/llama-common.dir/chat-peg-parser.cpp.o
+#12 456.3 [ 83%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/nemotron-v2-vl.cpp.o
+#12 456.6 [ 83%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/muse-glimmer.cpp.o
+#12 457.0 [ 83%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/llama4.cpp.o
+#12 457.1 [ 83%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/llava.cpp.o
+#12 457.1 [ 83%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/minicpmv.cpp.o
+#12 457.1 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/paddleocr.cpp.o
+#12 457.7 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/pixtral.cpp.o
+#12 457.8 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/qwen2vl.cpp.o
+#12 458.2 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/minimax-m3.cpp.o
+#12 458.5 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/qwen3vl.cpp.o
+#12 458.6 [ 84%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/mimovl.cpp.o
+#12 458.8 [ 85%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/qwen3a.cpp.o
+#12 458.8 [ 85%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/mimo-audio.cpp.o
+#12 459.3 [ 85%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/qwen3tts-spkenc.cpp.o
+#12 459.3 [ 85%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/qwen3tts-gen.cpp.o
+#12 459.8 [ 85%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/pockettts-seanet.cpp.o
+#12 460.1 [ 86%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/pockettts-spkenc.cpp.o
+#12 460.2 [ 86%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/pockettts-gen.cpp.o
+#12 460.3 [ 86%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/step3vl.cpp.o
+#12 460.5 [ 86%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/siglip.cpp.o
+#12 460.9 [ 86%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/whisper-enc.cpp.o
+#12 461.5 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/deepseekocr.cpp.o
+#12 461.7 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/deepseekocr2.cpp.o
+#12 461.9 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/mobilenetv5.cpp.o
+#12 462.0 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/youtuvl.cpp.o
+#12 462.1 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/yasa2.cpp.o
+#12 462.5 [ 87%] Building CXX object tools/mtmd/CMakeFiles/mtmd.dir/models/parakeet.cpp.o
+#12 462.5 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/chat.cpp.o
+#12 463.2 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/common.cpp.o
+#12 463.2 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/console.cpp.o
+#12 463.2 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/debug.cpp.o
+#12 463.5 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/download.cpp.o
+#12 463.6 [ 88%] Building CXX object common/CMakeFiles/llama-common.dir/fit.cpp.o
+#12 463.7 [ 90%] Building CXX object common/CMakeFiles/llama-common.dir/hf-cache.cpp.o
+#12 463.9 [ 90%] Building CXX object common/CMakeFiles/llama-common.dir/imatrix-loader.cpp.o
+#12 464.1 [ 90%] Building CXX object common/CMakeFiles/llama-common.dir/json-schema-to-grammar.cpp.o
+#12 465.2 [ 90%] Building CXX object common/CMakeFiles/llama-common.dir/json.cpp.o
+#12 465.7 [ 90%] Building CXX object common/CMakeFiles/llama-common.dir/llguidance.cpp.o
+#12 466.6 [ 91%] Building CXX object common/CMakeFiles/llama-common.dir/log.cpp.o
+#12 466.9 [ 91%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-cache.cpp.o
+#12 468.3 [ 91%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-map.cpp.o
+#12 468.7 [ 91%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-mod.cpp.o
+#12 468.8 [ 91%] Building CXX object common/CMakeFiles/llama-common.dir/peg-parser.cpp.o
+#12 468.9 [ 92%] Building CXX object common/CMakeFiles/llama-common.dir/preset.cpp.o
+#12 469.1 [ 92%] Building CXX object common/CMakeFiles/llama-common.dir/reasoning-budget.cpp.o
+#12 469.1 [ 92%] Building CXX object common/CMakeFiles/llama-common.dir/sampling.cpp.o
+#12 469.7 [ 92%] Building CXX object common/CMakeFiles/llama-common.dir/speculative.cpp.o
+#12 470.4 [ 93%] Linking CXX shared library ../../bin/libmtmd.so
+#12 470.5 [ 93%] Built target mtmd
+#12 470.5 [ 93%] Building CXX object common/CMakeFiles/llama-common.dir/subproc.cpp.o
+#12 470.8 [ 93%] Building CXX object common/CMakeFiles/llama-common.dir/trie.cpp.o
+#12 471.1 [ 94%] Building CXX object common/CMakeFiles/llama-common.dir/unicode.cpp.o
+#12 471.7 [ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/lexer.cpp.o
+#12 471.8 [ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/parser.cpp.o
+#12 472.4 [ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/runtime.cpp.o
+#12 472.6 [ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/value.cpp.o
+#12 474.0 [ 95%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/string.cpp.o
+#12 474.1 [ 95%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/caps.cpp.o
+#12 482.1 [ 95%] Linking CXX shared library ../bin/libllama-common.so
+#12 482.4 [ 95%] Built target llama-common
+#12 482.4 [ 95%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-chat.cpp.o
+#12 482.4 [ 95%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-task.cpp.o
+#12 482.4 [ 95%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-queue.cpp.o
+#12 482.4 [ 95%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-common.cpp.o
+#12 482.4 [ 96%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-context.cpp.o
+#12 482.4 [ 96%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-stream.cpp.o
+#12 482.4 [ 96%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-tools.cpp.o
+#12 482.4 [ 96%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-mcp.cpp.o
+#12 482.4 [ 96%] Building CXX object tools/server/CMakeFiles/server-context.dir/server-schema.cpp.o
+#12 501.8 [ 97%] Linking CXX static library libserver-context.a
+#12 501.8 [ 97%] Built target server-context
+#12 501.8 [ 97%] Building CXX object tools/server/CMakeFiles/llama-server-impl.dir/server-http.cpp.o
+#12 501.8 [ 97%] Building CXX object tools/server/CMakeFiles/llama-server-impl.dir/server.cpp.o
+#12 501.8 [ 97%] Building CXX object tools/server/CMakeFiles/llama-server-impl.dir/server-models.cpp.o
+#12 516.6 [ 98%] Linking CXX shared library ../../bin/libllama-server-impl.so
+#12 516.8 [ 98%] Built target llama-server-impl
+#12 516.9 [100%] Building CXX object tools/server/CMakeFiles/llama-server.dir/main.cpp.o
+#12 516.9 [100%] Linking CXX executable ../../bin/llama-server
+#12 517.0 [100%] Built target llama-server
+#12 517.0 000000000011af20 T llama_pvc_capture_chunk
+#12 DONE 517.1s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 100.6s done
+#13 exporting manifest sha256:b313a4a1c0b95af99b91bd97548b39d8468873da267e1eaf5946c60dc7ccca83 done
+#13 exporting config sha256:6af60d61707a01b4dfdcf5ee51ab5fedf76da337faf1439b7ba9ac857ebaa7da done
+#13 exporting attestation manifest sha256:115198223cd1e98f6e8953da86f0d796da51354c2d831daf8afb9a4af7b79e83 0.0s done
+#13 exporting manifest list sha256:d5474a6a82881e5484b7b6e6883428c93a3ec6685adcfb72a8c0c4cb6b477988 done
+#13 naming to docker.io/library/pvc-release-check:r5 done
+#13 unpacking to docker.io/library/pvc-release-check:r5
+#13 unpacking to docker.io/library/pvc-release-check:r5 18.3s done
+#13 DONE 119.0s
+exit 0
+2026-12-09T20:05:54-05:00
+sha256:d5474a6a82881e5484b7b6e6883428c93a3ec6685adcfb72a8c0c4cb6b477988 4124109635

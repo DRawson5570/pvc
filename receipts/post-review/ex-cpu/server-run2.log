@@ -1,0 +1,39 @@
+0.00.004.124 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.004.312 W srv  llama_server: -----------------
+0.00.004.315 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.004.315 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.004.316 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.004.316 W srv  llama_server: -----------------
+0.00.005.683 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.361.272 I cmn          init: llama threadpool init, n_threads = 20
+0.01.919.606 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.928.566 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.01.928.638 I srv  llama_server: model loaded
+0.01.928.646 I srv  llama_server: listening on http://127.0.0.1:8080
+0.01.928.647 W srv  llama_server: NOTICE: server default port will be changed to :9931 in a future release
+0.01.928.647 W srv  llama_server:         ref: https://github.com/ggml-org/llama.cpp/pull/26508
+0.02.116.189 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.02.116.313 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.02.538.555 I slot   operator(): id  0 | task 0 | PVC loaded: 69 cells from ~/pvc-release-build-20261209/r6/out/ex-cpu/pvc-store/ferry-65ccd43328084b228790c3754cce55f5.pvc
+0.02.590.010 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 98 prompt tokens, 66 left to decode
+0.02.616.037 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+0.04.263.407 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 66 suffix tokens decoded (saved re-encoding 32 of 98 prompt tokens)
+0.05.780.766 I slot print_timing: id  0 | task 0 | prompt eval time =    2182.58 ms /    82 tokens (   26.62 ms per token,    37.57 tokens per second)
+0.05.780.777 I slot print_timing: id  0 | task 0 |        eval time =    1008.11 ms /    10 tokens (  112.01 ms per token,     8.93 tokens per second)
+0.05.780.780 I slot print_timing: id  0 | task 0 |       total time =    3190.69 ms /    92 tokens
+0.05.780.788 I slot print_timing: id  0 | task 0 |    graphs reused =          9
+0.05.780.954 I slot      release: id  0 | task 0 | stop processing: n_tokens = 75, truncated = 0
+0.05.925.948 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.05.926.759 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.05.927.404 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.05.928.076 W srv    operator(): got exception: {"error":{"code":400,"message":"name may contain only letters, digits, '.', '_' and '-' (at most 128, no leading '.')","type":"invalid_request_error"}}
+0.06.137.218 I slot      release: id  0 | task 0 | PVC saved: 107 cells to ~/pvc-release-build-20261209/r6/out/ex-cpu/pvc-store/ferry-65ccd43328084b228790c3754cce55f5.pvc (save 0.14s, manifest 0.21s)
+0.06.137.263 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 174203483838
+0.06.212.991 I slot launch_slot_: id  0 | task 15 | processing task, is_child = 0
+0.07.725.050 I slot print_timing: id  0 | task 15 | prompt eval time =    1162.92 ms /    26 tokens (   44.73 ms per token,    22.36 tokens per second)
+0.07.725.056 I slot print_timing: id  0 | task 15 |        eval time =     329.50 ms /     4 tokens (  109.83 ms per token,     9.10 tokens per second)
+0.07.725.058 I slot print_timing: id  0 | task 15 |       total time =    1492.42 ms /    30 tokens
+0.07.725.059 I slot print_timing: id  0 | task 15 |    graphs reused =         11
+0.07.725.093 I slot      release: id  0 | task 15 | stop processing: n_tokens = 29, truncated = 0
+0.08.164.760 I slot      release: id  0 | task 15 | PVC saved: 29 cells to ~/pvc-release-build-20261209/r6/out/ex-cpu/pvc-store/paths-check-1796906067.pvc (save 0.11s, manifest 0.04s)
+0.10.868.097 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Sun, 6 Dec 2026 14:46:10 -0500
+Subject: [PATCH 11/18] CUDA: grouped stable top-k for long rows
+
+For one score row of at least 131,072 positions (width divisible by 8,
+when CUB's own top-k is not available), group adjacent scores in eights
+and keep the 2,051 groups with the highest maxima. Every excluded group
+has at least 2,051 groups ahead of it, each holding a token that ranks
+ahead of every token in the excluded group, so no excluded token can be
+in the result. The surviving groups are put back in index order before
+the existing stable sort, which preserves ties.
+
+A kernel test compares all 2,051 ranked ids at widths 131,072, 306,432
+and 306,433, with ties, non-finite values, signed zeros and the fallback
+shape; stock and this path pass all cases.
+---
+ ggml/src/ggml-cuda/top-k.cu | 74 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/top-k.cu b/ggml/src/ggml-cuda/top-k.cu
+index 9681cd2..6515bf7 100644
+--- a/ggml/src/ggml-cuda/top-k.cu
++++ b/ggml/src/ggml-cuda/top-k.cu
+@@ -48,6 +48,76 @@ static int next_power_of_2(int x) {
+ 
+ #endif                            // CUB_TOP_K_AVAILABLE
+ 
++#if defined(GGML_CUDA_USE_CUB) && !defined(CUB_TOP_K_AVAILABLE)
++namespace {
++constexpr int group_width = 8;
++constexpr int gather_threads = 256;
++// The row width this path was written and tested for: the Qwen4 sparse-attention indexer asks for
++// indexer_top_k + compress_ratio - 1 = 2048 + 4 - 1 = 2051 positions (qwen4exp build_qsa_top_k).
++// Other k values take the stock argsort path below.
++constexpr int64_t grouped_k = 2051;
++
++// CUB's float radix order compares bit representations and treats signed zeros
++// as equal. Preserve NaN payload order as well as finite and infinite values.
++static __device__ uint32_t score_key(float x) {
++    uint32_t bits = __float_as_uint(x);
++    if ((bits << 1) == 0) bits = 0;
++    return (bits & 0x80000000u) ? ~bits : bits ^ 0x80000000u;
++}
++
++static __global__ void group_maxima(const float *scores, float *maxima, int count) {
++    const int group = blockIdx.x*blockDim.x + threadIdx.x;
++    if (group >= count) return;
++    const float *values = scores + group*group_width;
++    float best = values[0];
++    for (int i = 1; i < group_width; ++i) {
++        if (score_key(values[i]) > score_key(best)) best = values[i];
++    }
++    maxima[group] = best;
++}
++
++static __global__ void gather_group_scores(const float *scores, const int *groups, float *selected, int count) {
++    const int i = blockIdx.x*blockDim.x + threadIdx.x;
++    if (i < count) selected[i] = scores[groups[i/group_width]*group_width + i%group_width];
++}
++
++static __global__ void restore_token_ids(const int *indices, const int *groups, int *dst, int count) {
++    const int i = blockIdx.x*blockDim.x + threadIdx.x;
++    if (i < count) {
++        const int local = indices[i];
++        dst[i] = groups[local/group_width]*group_width + local%group_width;
++    }
++}
++
++// A group outside the first k maxima already has k preceding groups, each
++// contributing at least one score ahead of any token it could supply. Resolve
++// equal maxima by original group order; restore that order before the final
++// stable sort so ties between the retained tokens resolve exactly as at full width.
++static void grouped_top_k(ggml_cuda_pool &pool, const float *scores, int *dst, int ncols, int k, cudaStream_t stream) {
++    const int group_count = ncols/group_width;
++    const int candidate_count = k*group_width;
++    ggml_cuda_pool_alloc<float> maxima(pool, group_count);
++    ggml_cuda_pool_alloc<int> ranked_groups(pool, group_count);
++    ggml_cuda_pool_alloc<int> ordered_groups(pool, k);
++    ggml_cuda_pool_alloc<float> candidates(pool, candidate_count);
++    ggml_cuda_pool_alloc<int> sorted(pool, candidate_count);
++    group_maxima<<<(group_count+gather_threads-1)/gather_threads, gather_threads, 0, stream>>>(
++        scores, maxima.get(), group_count);
++    argsort_f32_i32_cuda_cub(pool, maxima.get(), ranked_groups.get(), group_count, 1, GGML_SORT_ORDER_DESC, stream);
++
++    size_t bytes = 0;
++    CUDA_CHECK(cub::DeviceRadixSort::SortKeys(nullptr, bytes, ranked_groups.get(), ordered_groups.get(), k, 0, 32, stream));
++    ggml_cuda_pool_alloc<uint8_t> scratch(pool, bytes);
++    CUDA_CHECK(cub::DeviceRadixSort::SortKeys(scratch.get(), bytes, ranked_groups.get(), ordered_groups.get(), k, 0, 32, stream));
++
++    gather_group_scores<<<(candidate_count+gather_threads-1)/gather_threads, gather_threads, 0, stream>>>(
++        scores, ordered_groups.get(), candidates.get(), candidate_count);
++    argsort_f32_i32_cuda_cub(pool, candidates.get(), sorted.get(), candidate_count, 1, GGML_SORT_ORDER_DESC, stream);
++    restore_token_ids<<<(k+gather_threads-1)/gather_threads, gather_threads, 0, stream>>>(sorted.get(), ordered_groups.get(), dst, k);
++}
++} // namespace
++#endif
++
+ void ggml_cuda_op_top_k(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const ggml_tensor * src0   = dst->src[0];
+     const float *       src0_d = (const float *) src0->data;
+@@ -71,6 +141,10 @@ void ggml_cuda_op_top_k(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+         top_k_cub(pool, src0_d + i * ncols, dst_d + i * k, ncols, k, stream);
+     }
+ #elif defined(GGML_CUDA_USE_CUB)  // CUB_TOP_K_AVAILABLE
++    if (nrows == 1 && k == grouped_k && ncols >= 131072 && ncols <= INT32_MAX && ncols % group_width == 0) {
++        grouped_top_k(pool, src0_d, dst_d, (int)ncols, (int)k, stream);
++        return;
++    }
+     // Fall back to argsort + copy
+     const int    ncols_pad      = next_power_of_2(ncols);
+     const size_t shared_mem     = ncols_pad * sizeof(int);

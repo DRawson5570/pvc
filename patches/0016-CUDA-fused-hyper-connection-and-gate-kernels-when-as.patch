@@ -1,0 +1,597 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:33:02 -0500
+Subject: [PATCH 16/18] CUDA: fused hyper-connection and gate kernels when
+ asked
+
+GGML_CUDA_FUSE_HC=1 fuses four elementwise chains of the hyper-connection
+mixers (combine, mix tail, scale+silu, rms_norm+mul; about 970 fewer
+launches per decode token on Qwen4-35B-A3B). GGML_CUDA_FUSE_GATES=1 fuses
+the shared-expert gate tail, the Gated Delta Net gates and the q/k
+L2_NORM pair (about 170 fewer launches).
+
+The fused kernels (new hc-fuse.cu) use the same expressions as the
+unfused ops, keep every op result behind an empty asm barrier and use
+__fmul_rn/__fadd_rn so no multiply-add is contracted; every match goes
+through ggml_can_fuse_subgraph_ext. Residual, head and gate outputs hash
+equal with the switches on and off. Both default off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/ggml-cuda.cu | 269 ++++++++++++++++++++++++++++++++
+ ggml/src/ggml-cuda/hc-fuse.cu   | 150 ++++++++++++++++++
+ ggml/src/ggml-cuda/hc-fuse.cuh  |  24 +++
+ ggml/src/ggml-cuda/norm.cu      |  76 +++++++++
+ 4 files changed, 519 insertions(+)
+ create mode 100644 ggml/src/ggml-cuda/hc-fuse.cu
+ create mode 100644 ggml/src/ggml-cuda/hc-fuse.cuh
+
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 3941164..02052cc 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -34,6 +34,7 @@
+ #include "ggml-cuda/mmvq.cuh"
+ #include "ggml-cuda/mmvdq.cuh"
+ #include "ggml-cuda/norm.cuh"
++#include "ggml-cuda/hc-fuse.cuh"
+ #include "ggml-cuda/opt-step-adamw.cuh"
+ #include "ggml-cuda/opt-step-sgd.cuh"
+ #include "ggml-cuda/out-prod.cuh"
+@@ -3291,6 +3292,270 @@ static bool ggml_cuda_can_fuse(const struct ggml_cgraph *                cgraph,
+ }
+ 
+ // try and fuse nodes and return the number of nodes to skip
++// GGML_CUDA_FUSE_HC=1: the Qwen4 hyper-connection elementwise chains (see hc-fuse.cu for the bit-identity argument).
++// Every match is checked with ggml_can_fuse_subgraph_ext: no intermediate is used outside the span or is a graph output,
++// and every view's source is inside the span (or a weight). Returns the number of nodes consumed after node i.
++static int ggml_cuda_try_fuse_hc(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
++    static const bool on = [] {
++        const char * s = getenv("GGML_CUDA_FUSE_HC");
++        return s && atoi(s) != 0;
++    }();
++    // GGML_CUDA_FUSE_GATES=1: the shared-expert gate tail, the GDN gates and the q/k L2_NORM pair ((5)-(7) below)
++    static const bool gates = [] {
++        const char * s = getenv("GGML_CUDA_FUSE_GATES");
++        return s && atoi(s) != 0;
++    }();
++    if (!on && !gates) {
++        return 0;
++    }
++    ggml_tensor * node = cgraph->nodes[i];
++    const int n = cgraph->n_nodes;
++    auto at = [&](int k) -> ggml_tensor * { return k < n ? cgraph->nodes[k] : nullptr; };
++    auto is_f32 = [](const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32; };
++    auto is_unary = [](const ggml_tensor * t, ggml_unary_op u) { return t && t->op == GGML_OP_UNARY && ggml_get_unary_op(t) == u; };
++    auto rows_ok = [](const ggml_tensor * t) { return t->nb[0] == sizeof(float) && t->ne[3] == 1; };
++    auto scale_params = [](const ggml_tensor * t, float & sc, float & b) {
++        memcpy(&sc, (const float *) t->op_params + 0, sizeof(float));
++        memcpy(&b,  (const float *) t->op_params + 1, sizeof(float));
++    };
++
++    if (on) {
++        // (1) combine: [REPEAT [VIEW]] SCALE SIGMOID SCALE RESHAPE MUL ADD
++        {
++            int j = i;
++            ggml_tensor * rep = nullptr;
++            if (node->op == GGML_OP_REPEAT) {
++                rep = node;
++                j = i + 1;
++                if (at(j) && at(j)->op == GGML_OP_VIEW) {
++                    ++j;
++                }
++            }
++            ggml_tensor * s1 = at(j), * sg = at(j + 1), * s2 = at(j + 2), * rs = at(j + 3), * mu = at(j + 4), * ad = at(j + 5);
++            if (s1 && s1->op == GGML_OP_SCALE && is_unary(sg, GGML_UNARY_OP_SIGMOID) && sg->src[0] == s1 &&
++                s2 && s2->op == GGML_OP_SCALE && s2->src[0] == sg && rs && rs->op == GGML_OP_RESHAPE && rs->src[0] == s2 &&
++                mu && mu->op == GGML_OP_MUL && (mu->src[0] == rs || mu->src[1] == rs) &&
++                ad && ad->op == GGML_OP_ADD && (ad->src[0] == mu || ad->src[1] == mu)) {
++                const ggml_tensor * inj = s1->src[0];
++                ggml_tensor * blk = mu->src[0] == rs ? mu->src[1] : mu->src[0];
++                const ggml_tensor * res = ad->src[0] == mu ? ad->src[1] : ad->src[0];
++                const int64_t n_embd = ad->ne[0], hc = ad->ne[1], nt = ad->ne[2];
++                bool ok = is_f32(inj) && is_f32(blk) && is_f32(res) && is_f32(ad) && is_f32(mu) && rows_ok(inj) && rows_ok(blk) &&
++                          rows_ok(res) && ggml_is_contiguous(ad) && ad->ne[3] == 1 && inj->ne[0] == hc && ggml_nrows(inj) == nt &&
++                          rs->ne[0] == 1 && rs->ne[1] == hc && rs->ne[2] == nt && ggml_are_same_shape(blk, ad) && ggml_are_same_shape(res, ad);
++                if (ok && rep) {
++                    ok = blk == rep && is_f32(rep->src[0]) && rows_ok(rep->src[0]) && rep->src[0]->ne[0] == n_embd &&
++                         rep->src[0]->ne[1] == 1 && rep->src[0]->ne[2] == nt;
++                }
++                if (ok) {
++                    int idx[7]; enum ggml_op ops[7]; int c = 0;
++                    if (rep) { idx[c] = i; ops[c++] = GGML_OP_REPEAT; }
++                    const enum ggml_op tail[6] = { GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SCALE, GGML_OP_RESHAPE, GGML_OP_MUL, GGML_OP_ADD };
++                    for (int k = 0; k < 6; ++k) { idx[c] = j + k; ops[c++] = tail[k]; }
++                    const int out[1] = { j + 5 };
++                    if (ggml_can_fuse_subgraph_ext(cgraph, idx, c, ops, out, 1)) {
++                        float sc1, b1, sc2, b2;
++                        scale_params(s1, sc1, b1);
++                        scale_params(s2, sc2, b2);
++                        const ggml_tensor * b = rep ? rep->src[0] : blk;
++                        ggml_cuda_hc_combine(cuda_ctx->stream(), (const float *) res->data, (const float *) b->data,
++                                             (const float *) inj->data, (float *) ad->data, n_embd, hc, nt,
++                                             inj->nb[1] / 4, rep ? 0 : blk->nb[1] / 4, b->nb[2] / 4, res->nb[1] / 4, res->nb[2] / 4,
++                                             sc1, b1, sc2, b2, mu->src[0] == blk, ad->src[0] == res);
++                        return j + 5 - i;
++                    }
++                }
++            }
++        }
++
++        // (2) mix tail: SIGMOID MUL RESHAPE VIEW CONT {VIEW ADD} x (hc-1) SCALE
++        if (is_unary(node, GGML_UNARY_OP_SIGMOID) && at(i + 1) && at(i + 1)->op == GGML_OP_MUL && at(i + 2) &&
++            at(i + 2)->op == GGML_OP_RESHAPE && at(i + 2)->src[0] == at(i + 1) &&
++            (at(i + 1)->src[0] == node || at(i + 1)->src[1] == node)) {
++            ggml_tensor * mu = at(i + 1), * g3 = at(i + 2);
++            const ggml_tensor * u  = node->src[0];
++            const ggml_tensor * xn = mu->src[0] == node ? mu->src[1] : mu->src[0];
++            const int64_t n_embd = g3->ne[0], hc = g3->ne[1], nt = g3->ne[2];
++            const int cnt = 2*(int) hc + 4;
++            bool ok = hc >= 2 && hc <= 16 && g3->ne[3] == 1 && i + cnt <= n && is_f32(u) && is_f32(xn) && is_f32(mu) &&
++                      rows_ok(u) && rows_ok(xn) && ggml_are_same_shape(u, xn) && u->ne[0] == n_embd*hc && ggml_nrows(u) == nt &&
++                      ggml_is_contiguous(mu);
++            std::vector<int> idx(cnt);
++            std::vector<enum ggml_op> ops(cnt);
++            ggml_tensor * acc = nullptr;
++            for (int k = 0; ok && k < cnt; ++k) {
++                idx[k] = i + k;
++                ops[k] = cgraph->nodes[i + k]->op;
++            }
++            if (ok) {
++                // stream 0: VIEW CONT; streams 1..hc-1: VIEW ADD(acc, view); then SCALE
++                auto view_ok = [&](const ggml_tensor * v, int64_t c) {
++                    // ggml folds a view of a view onto the base tensor (view_src = the MUL, offsets accumulated)
++                    const ggml_tensor * base = g3->view_src ? g3->view_src : g3;
++                    return v->op == GGML_OP_VIEW && v->src[0] == g3 && v->view_src == base && v->ne[0] == n_embd && v->ne[1] == nt &&
++                           v->ne[2] == 1 && v->ne[3] == 1 && v->nb[1] == g3->nb[2] &&
++                           v->view_offs == g3->view_offs + (size_t) (c*n_embd*sizeof(float));
++                };
++                ok = view_ok(at(i + 3), 0) && at(i + 4)->op == GGML_OP_CONT && at(i + 4)->src[0] == at(i + 3);
++                acc = at(i + 4);
++                for (int64_t c = 1; ok && c < hc; ++c) {
++                    ggml_tensor * v = at(i + 3 + 2*(int) c), * a = at(i + 4 + 2*(int) c);
++                    ok = view_ok(v, c) && a->op == GGML_OP_ADD && a->src[0] == acc && a->src[1] == v && is_f32(a);
++                    acc = a;
++                }
++                ggml_tensor * sc = ok ? at(i + cnt - 1) : nullptr;
++                ok = ok && sc->op == GGML_OP_SCALE && sc->src[0] == acc && is_f32(sc) && ggml_is_contiguous(sc) &&
++                     sc->ne[0] == n_embd && ggml_nrows(sc) == nt;
++                const int out[1] = { i + cnt - 1 };
++                if (ok && ggml_can_fuse_subgraph_ext(cgraph, idx.data(), cnt, ops.data(), out, 1)) {
++                    float s, b;
++                    scale_params(sc, s, b);
++                    ggml_cuda_hc_mix_tail(cuda_ctx->stream(), (const float *) u->data, (const float *) xn->data, (float *) sc->data,
++                                          n_embd, hc, nt, u->nb[1] / 4, xn->nb[1] / 4, s, b, ~0u);
++                    return cnt - 1;
++                }
++            }
++        }
++
++        // (3) SCALE -> SILU
++        if (node->op == GGML_OP_SCALE && is_unary(at(i + 1), GGML_UNARY_OP_SILU) && at(i + 1)->src[0] == node &&
++            is_f32(node->src[0]) && is_f32(node) && is_f32(at(i + 1)) && ggml_is_contiguous(node->src[0]) &&
++            ggml_is_contiguous(at(i + 1))) {
++            const int idx[2] = { i, i + 1 };
++            const enum ggml_op ops[2] = { GGML_OP_SCALE, GGML_OP_UNARY };
++            const int out[1] = { i + 1 };
++            if (ggml_can_fuse_subgraph_ext(cgraph, idx, 2, ops, out, 1)) {
++                float s, b;
++                scale_params(node, s, b);
++                ggml_cuda_scale_silu(cuda_ctx->stream(), (const float *) node->src[0]->data, (float *) at(i + 1)->data,
++                                     ggml_nelements(node), s, b);
++                return 1;
++            }
++        }
++
++        // (4) RMS_NORM -> RESHAPE -> MUL (weight over the reshaped rows)
++        if (node->op == GGML_OP_RMS_NORM && at(i + 1) && at(i + 1)->op == GGML_OP_RESHAPE && at(i + 1)->src[0] == node &&
++            at(i + 2) && at(i + 2)->op == GGML_OP_MUL && (at(i + 2)->src[0] == at(i + 1) || at(i + 2)->src[1] == at(i + 1))) {
++            ggml_tensor * rs = at(i + 1), * mu = at(i + 2);
++            const ggml_tensor * w = mu->src[0] == rs ? mu->src[1] : mu->src[0];
++            const ggml_tensor * x = node->src[0];
++            const bool ok = is_f32(x) && is_f32(node) && is_f32(w) && is_f32(mu) && x->nb[0] == sizeof(float) &&
++                            ggml_is_contiguous(node) && ggml_is_contiguous(mu) && ggml_is_contiguous(w) &&
++                            w->ne[0] == node->ne[0]*node->ne[1] && ggml_nelements(w) == w->ne[0] &&
++                            rs->ne[0] == w->ne[0] && ggml_are_same_shape(mu, rs);
++            const int idx[3] = { i, i + 1, i + 2 };
++            const enum ggml_op ops[3] = { GGML_OP_RMS_NORM, GGML_OP_RESHAPE, GGML_OP_MUL };
++            const int out[1] = { i + 2 };
++            if (ok && ggml_can_fuse_subgraph_ext(cgraph, idx, 3, ops, out, 1)) {
++                ggml_cuda_op_rms_norm_reshape_mul(*cuda_ctx, node, mu, w);
++                return 2;
++            }
++        }
++    }
++
++    auto is_view_op = [](const ggml_tensor * t) {
++        return t && (t->op == GGML_OP_VIEW || t->op == GGML_OP_RESHAPE || t->op == GGML_OP_PERMUTE ||
++                     t->op == GGML_OP_TRANSPOSE || t->op == GGML_OP_NONE);
++    };
++    auto base_of = [](const ggml_tensor * t) { return t->view_src ? t->view_src : t; };
++
++    if (gates) {
++        // (5) shared-expert gate tail: SIGMOID(g [1,nt]) -> MUL(shexp, sig) -> ADD(moe, gated)
++        if (is_unary(node, GGML_UNARY_OP_SIGMOID) && at(i + 1) && at(i + 1)->op == GGML_OP_MUL && at(i + 2) &&
++            at(i + 2)->op == GGML_OP_ADD && (at(i + 1)->src[0] == node || at(i + 1)->src[1] == node) &&
++            (at(i + 2)->src[0] == at(i + 1) || at(i + 2)->src[1] == at(i + 1))) {
++            ggml_tensor * mu = at(i + 1), * ad = at(i + 2);
++            const ggml_tensor * g  = node->src[0];
++            const ggml_tensor * sh = mu->src[0] == node ? mu->src[1] : mu->src[0];
++            const ggml_tensor * mo = ad->src[0] == mu ? ad->src[1] : ad->src[0];
++            const int64_t n0 = ad->ne[0], nt = ggml_nrows(ad);
++            const bool ok = is_f32(g) && is_f32(node) && is_f32(sh) && is_f32(mo) && is_f32(mu) && is_f32(ad) &&
++                            node->ne[0] == 1 && ggml_nrows(node) == nt && g->ne[0] == 1 && ggml_nrows(g) == nt &&
++                            g->ne[2] == 1 && g->ne[3] == 1 && ad->ne[2] == 1 && ad->ne[3] == 1 &&
++                            ggml_are_same_shape(sh, ad) && ggml_are_same_shape(mo, ad) && ggml_are_same_shape(mu, ad) &&
++                            rows_ok(sh) && rows_ok(mo) && ggml_is_contiguous(ad) && n0 > 1;
++            const int idx[3] = { i, i + 1, i + 2 };
++            const enum ggml_op ops[3] = { GGML_OP_UNARY, GGML_OP_MUL, GGML_OP_ADD };
++            const int out[1] = { i + 2 };
++            if (ok && ggml_can_fuse_subgraph_ext(cgraph, idx, 3, ops, out, 1)) {
++                ggml_cuda_shexp_tail(cuda_ctx->stream(), (const float *) g->data, g->nb[1] / 4, (const float *) sh->data, sh->nb[1] / 4,
++                                     (const float *) mo->data, mo->nb[1] / 4, (float *) ad->data, (int) n0, (int) nt);
++                return 2;
++            }
++        }
++
++        // (6) GDN gates: ADD(alpha, dt) -> SOFTPLUS -> MUL(ssm_a) [, view ops, SIGMOID(beta)]
++        if (node->op == GGML_OP_ADD && is_unary(at(i + 1), GGML_UNARY_OP_SOFTPLUS) && at(i + 1)->src[0] == node &&
++            at(i + 2) && at(i + 2)->op == GGML_OP_MUL && (at(i + 2)->src[0] == at(i + 1) || at(i + 2)->src[1] == at(i + 1))) {
++            ggml_tensor * sp = at(i + 1), * mu = at(i + 2);
++            const ggml_tensor * a = mu->src[0] == sp ? mu->src[1] : mu->src[0];
++            const int64_t nh = mu->ne[0], nt = ggml_nrows(mu);
++            // alpha has the output's rows, dt is one row (with nt == 1 both are, and the order does not matter)
++            const ggml_tensor * x = ggml_nrows(node->src[0]) == nt ? node->src[0] : node->src[1];
++            const ggml_tensor * d = x == node->src[0] ? node->src[1] : node->src[0];
++            bool ok = is_f32(x) && is_f32(d) && is_f32(a) && is_f32(node) && is_f32(sp) && is_f32(mu) &&
++                      ggml_are_same_shape(node, mu) && ggml_are_same_shape(sp, mu) && ggml_is_contiguous(mu) &&
++                      x->ne[0] == nh && ggml_nrows(x) == nt && x->ne[2]*x->ne[3] == 1 && x->nb[0] == sizeof(float) &&
++                      ggml_nelements(d) == nh && ggml_is_contiguous(d) && ggml_nelements(a) == nh && ggml_is_contiguous(a) &&
++                      base_of(x) != mu && base_of(x) != sp && base_of(x) != node;
++            if (ok) {
++                // look past view ops for the beta SIGMOID of the same layer (split form: both are slices of one matvec)
++                int j = i + 3;
++                while (j < n && j < i + 8 && is_view_op(at(j))) {
++                    ++j;
++                }
++                ggml_tensor * sg = at(j);
++                const bool pair = sg && is_unary(sg, GGML_UNARY_OP_SIGMOID) && is_f32(sg) && is_f32(sg->src[0]) &&
++                                  ggml_nelements(sg) == nh*nt && ggml_is_contiguous(sg) && ggml_is_contiguous(sg->src[0]) &&
++                                  base_of(sg->src[0]) != mu && base_of(sg->src[0]) != sp && base_of(sg->src[0]) != node &&
++                                  base_of(sg->src[0]) == base_of(x);
++                if (pair) {
++                    const int idx[4] = { i, i + 1, i + 2, j };
++                    const enum ggml_op ops[4] = { GGML_OP_ADD, GGML_OP_UNARY, GGML_OP_MUL, GGML_OP_UNARY };
++                    const int out[2] = { i + 2, j };
++                    if (ggml_can_fuse_subgraph_ext(cgraph, idx, 4, ops, out, 2)) {
++                        ggml_cuda_gdn_gates(cuda_ctx->stream(), (const float *) x->data, x->nb[1] / 4, (const float *) d->data,
++                                            (const float *) a->data, (float *) mu->data, (const float *) sg->src[0]->data,
++                                            (float *) sg->data, (int) nh, (int) nt);
++                        return j - i;
++                    }
++                }
++                const int idx[3] = { i, i + 1, i + 2 };
++                const enum ggml_op ops[3] = { GGML_OP_ADD, GGML_OP_UNARY, GGML_OP_MUL };
++                const int out[1] = { i + 2 };
++                if (ggml_can_fuse_subgraph_ext(cgraph, idx, 3, ops, out, 1)) {
++                    ggml_cuda_gdn_gates(cuda_ctx->stream(), (const float *) x->data, x->nb[1] / 4, (const float *) d->data,
++                                        (const float *) a->data, (float *) mu->data, nullptr, nullptr, (int) nh, (int) nt);
++                    return 2;
++                }
++            }
++        }
++
++        // (7) two L2_NORMs of the same shape separated only by view ops (GDN q and k)
++        if (node->op == GGML_OP_L2_NORM) {
++            int j = i + 1;
++            while (j < n && j < i + 4 && is_view_op(at(j))) {
++                ++j;
++            }
++            ggml_tensor * l2b = at(j);
++            if (j > i + 1 && l2b && l2b->op == GGML_OP_L2_NORM && is_f32(node) && is_f32(l2b) && is_f32(node->src[0]) &&
++                is_f32(l2b->src[0]) && ggml_are_same_shape(node->src[0], l2b->src[0]) && node->src[0]->ne[3] == 1 &&
++                node->src[0]->nb[0] == sizeof(float) && l2b->src[0]->nb[0] == sizeof(float) &&
++                ggml_is_contiguous(node) && ggml_is_contiguous(l2b) && base_of(l2b->src[0]) != node &&
++                memcmp(node->op_params, l2b->op_params, sizeof(float)) == 0) {
++                const int idx[2] = { i, j };
++                const enum ggml_op ops[2] = { GGML_OP_L2_NORM, GGML_OP_L2_NORM };
++                const int out[2] = { i, j };
++                if (ggml_can_fuse_subgraph_ext(cgraph, idx, 2, ops, out, 2)) {
++                    ggml_cuda_op_l2_norm_pair(*cuda_ctx, node, l2b);
++                    return j - i;
++                }
++            }
++        }
++    }
++    return 0;
++}
++
+ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+ 
+     static bool disable_fusion = getenv("GGML_CUDA_DISABLE_FUSION") != nullptr && std::atoi(getenv("GGML_CUDA_DISABLE_FUSION"));
+@@ -3300,6 +3565,10 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+ 
+     ggml_tensor * node = cgraph->nodes[i];
+ 
++    if (const int n_hc = ggml_cuda_try_fuse_hc(cuda_ctx, cgraph, i)) {
++        return n_hc;
++    }
++
+     // gated_delta_net -> cpy: scatter recurrent-state snapshots into the cache
+     if (node->op == GGML_OP_GATED_DELTA_NET) {
+         ggml_cuda_gated_delta_net_fused_cache fused_state_cpy;
+diff --git a/ggml/src/ggml-cuda/hc-fuse.cu b/ggml/src/ggml-cuda/hc-fuse.cu
+new file mode 100644
+index 0000000..69f4de0
+--- /dev/null
++++ b/ggml/src/ggml-cuda/hc-fuse.cu
+@@ -0,0 +1,150 @@
++// Bit-identical fusions of the Qwen4 hyper-connection elementwise chains (GGML_CUDA_FUSE_HC=1, matched in
++// ggml_cuda_try_fuse). Each fused kernel evaluates, per output element, exactly the float operations of the unfused
++// kernels it replaces, in the same order and with the same operand values:
++//   scale_f32       dst = scale * x + bias          (one FFMA, as scale.cu compiles it)
++//   op_sigmoid      1.0f / (1.0f + expf(-x))        (unary.cu)
++//   op_silu         x / (1.0f + expf(-x))           (ggml_cuda_op_silu_single)
++//   op_mul / op_add a * b / a + b                   (binbcast.cu)
++//   unary_gated     op(x) * g                       (unary.cu, sigmoid+mul fusion)
++// Every intermediate passes through keep() (an empty asm with a "+f" register constraint) so the NVVM optimizer cannot
++// rewrite across an op boundary, and products/sums that feed another op use __fmul_rn/__fadd_rn so ptxas cannot
++// contract them into an FFMA: each op's result is the same rounded float the unfused kernel stores to memory. The translation unit is compiled with the same flags
++// (-use_fast_math) as unary.cu/scale.cu/binbcast.cu, so expf/division lower to the same instructions.
++#include "hc-fuse.cuh"
++
++static __device__ __forceinline__ float keep(float v) {
++    asm volatile("" : "+f"(v));
++    return v;
++}
++static __device__ __forceinline__ float hc_scale(float x, float s, float b) { return keep(s * x + b); }
++static __device__ __forceinline__ float hc_sigmoid(float x) { return keep(1.0f / (1.0f + expf(-x))); }
++static __device__ __forceinline__ float hc_silu(float x) { return keep(x / (1.0f + expf(-x))); }
++// the product and sum use the .rn intrinsics: a plain PTX mul followed by add may be contracted into an fma by ptxas
++// (an empty asm does not survive into PTX), which the separate binbcast kernels can never do. With -ftz these lower
++// to FMUL.FTZ / FADD.FTZ, the same instructions as op_mul / op_add.
++static __device__ __forceinline__ float hc_mul(float a, float b) { return keep(__fmul_rn(a, b)); }
++static __device__ __forceinline__ float hc_add(float a, float b) { return keep(__fadd_rn(a, b)); }
++
++// combine: dst[e,c,t] = res[e,c,t] + rep(b)[e,c,t] * w[c,t],  w = s2*sigmoid(s1*inj[c,t] + b1) + b2
++// blk is read at blk[t*blk_s2 + c*blk_s1 + e]: blk_s1 == 0 reads the un-repeated block output (REPEAT folded in).
++static __global__ void k_hc_combine(const float * __restrict__ res, const float * __restrict__ blk, const float * __restrict__ inj,
++                                    float * __restrict__ dst, const int n_embd, const int hc, const int nt,
++                                    const int64_t inj_s1, const int64_t blk_s1, const int64_t blk_s2, const int64_t res_s1, const int64_t res_s2,
++                                    const float s1, const float b1, const float s2, const float b2, const bool mul_b_first,
++                                    const bool add_res_first) {
++    // 32-bit index math (the wrapper asserts the element count fits): 64-bit division is emulated on the GPU
++    const int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n_embd * hc * nt) {
++        return;
++    }
++    const int e = i % n_embd;
++    const int ct = i / n_embd;
++    const int c = ct % hc;
++    const int t = ct / hc;
++    const float w  = hc_scale(hc_sigmoid(hc_scale(inj[t*inj_s1 + c], s1, b1)), s2, b2);
++    const float bv = blk[t*blk_s2 + c*blk_s1 + e];
++    const float m  = mul_b_first ? hc_mul(bv, w) : hc_mul(w, bv);
++    const float r  = res[t*res_s2 + c*res_s1 + e];
++    dst[i] = add_res_first ? hc_add(r, m) : hc_add(m, r);
++}
++
++void ggml_cuda_hc_combine(cudaStream_t stream, const float * res, const float * blk, const float * inj, float * dst,
++                          int n_embd, int hc, int nt, int64_t inj_s1, int64_t blk_s1, int64_t blk_s2, int64_t res_s1, int64_t res_s2,
++                          float s1, float b1, float s2, float b2, bool mul_b_first, bool add_res_first) {
++    const int64_t n = (int64_t) n_embd * hc * nt;
++    GGML_ASSERT(n < INT_MAX);
++    const int bs = 256;
++    k_hc_combine<<<(n + bs - 1) / bs, bs, 0, stream>>>(res, blk, inj, dst, n_embd, hc, nt, inj_s1, blk_s1, blk_s2, res_s1, res_s2,
++                                                      s1, b1, s2, b2, mul_b_first, add_res_first);
++}
++
++// mix tail: g[e,k,t] = sigmoid(u[e,k,t]) * xn[e,k,t];  dst[e,t] = s*(((g0 + g1) + g2) + ...) + b
++// (unary_gated sigmoid*mul, cont of stream 0, a chain of adds of streams 1..hc-1 in order, scale)
++static __global__ void k_hc_mix_tail(const float * __restrict__ u, const float * __restrict__ xn, float * __restrict__ dst,
++                                     const int n_embd, const int hc, const int nt, const int64_t u_s1, const int64_t xn_s1,
++                                     const float s, const float b, const unsigned acc_first_mask) {
++    const int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n_embd * nt) {
++        return;
++    }
++    const int e = i % n_embd;
++    const int t = i / n_embd;
++    const float * ut = u  + t*u_s1;
++    const float * xt = xn + t*xn_s1;
++    float acc = hc_mul(hc_sigmoid(ut[e]), xt[e]);
++    for (int k = 1; k < hc; ++k) {
++        const float g = hc_mul(hc_sigmoid(ut[k*n_embd + e]), xt[k*n_embd + e]);
++        acc = (acc_first_mask >> k) & 1 ? hc_add(acc, g) : hc_add(g, acc);
++    }
++    dst[i] = hc_scale(acc, s, b);
++}
++
++void ggml_cuda_hc_mix_tail(cudaStream_t stream, const float * u, const float * xn, float * dst, int n_embd, int hc, int nt,
++                           int64_t u_s1, int64_t xn_s1, float s, float b, unsigned acc_first_mask) {
++    const int64_t n = (int64_t) n_embd * nt;
++    GGML_ASSERT(n < INT_MAX);
++    const int bs = 256;
++    k_hc_mix_tail<<<(n + bs - 1) / bs, bs, 0, stream>>>(u, xn, dst, n_embd, hc, nt, u_s1, xn_s1, s, b, acc_first_mask);
++}
++
++// scale then silu: dst = silu(s*x + b)
++static __global__ void k_scale_silu(const float * __restrict__ x, float * __restrict__ dst, const int64_t n, const float s, const float b) {
++    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n) {
++        return;
++    }
++    dst[i] = hc_silu(hc_scale(x[i], s, b));
++}
++
++void ggml_cuda_scale_silu(cudaStream_t stream, const float * x, float * dst, int64_t n, float s, float b) {
++    const int bs = 256;
++    k_scale_silu<<<(n + bs - 1) / bs, bs, 0, stream>>>(x, dst, n, s, b);
++}
++
++// softplus as unary.cu's op_softplus
++static __device__ __forceinline__ float hc_softplus(float x) { return keep((x > 20.0f) ? x : logf(1.0f + expf(x))); }
++
++// Gated DeltaNet gates, one launch for ADD(alpha, dt) -> SOFTPLUS -> MUL(ssm_a) and (optionally) SIGMOID(beta):
++//   gate[h,t] = softplus(alpha[h,t] + dt[h]) * a[h],   beta_out[k] = sigmoid(beta_in[k])
++// IEEE add and multiply are commutative bit for bit, so the operand order of the graph's ADD/MUL does not matter.
++static __global__ void k_gdn_gates(const float * __restrict__ alpha, const int64_t alpha_s1, const float * __restrict__ dt,
++                                   const float * __restrict__ a, float * __restrict__ gate,
++                                   const float * __restrict__ beta_in, float * __restrict__ beta_out, const int nh, const int nt) {
++    const int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= nh * nt) {
++        return;
++    }
++    const int h = i % nh;
++    const int t = i / nh;
++    gate[i] = hc_mul(hc_softplus(hc_add(alpha[t*alpha_s1 + h], dt[h])), a[h]);
++    if (beta_in) {
++        beta_out[i] = hc_sigmoid(beta_in[i]);
++    }
++}
++
++void ggml_cuda_gdn_gates(cudaStream_t stream, const float * alpha, int64_t alpha_s1, const float * dt, const float * a, float * gate,
++                         const float * beta_in, float * beta_out, int nh, int nt) {
++    const int n = nh * nt;
++    const int bs = 256;
++    k_gdn_gates<<<(n + bs - 1) / bs, bs, 0, stream>>>(alpha, alpha_s1, dt, a, gate, beta_in, beta_out, nh, nt);
++}
++
++// shared-expert gate tail: SIGMOID(g) -> MUL(shexp, sig) -> ADD(moe, gated):  out[e,t] = moe[e,t] + shexp[e,t]*sigmoid(g[t])
++static __global__ void k_shexp_tail(const float * __restrict__ g, const int64_t g_s1, const float * __restrict__ shexp, const int64_t sh_s1,
++                                    const float * __restrict__ moe, const int64_t moe_s1, float * __restrict__ dst, const int n, const int nt) {
++    const int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n * nt) {
++        return;
++    }
++    const int e = i % n;
++    const int t = i / n;
++    dst[i] = hc_add(moe[t*moe_s1 + e], hc_mul(shexp[t*sh_s1 + e], hc_sigmoid(g[t*g_s1])));
++}
++
++void ggml_cuda_shexp_tail(cudaStream_t stream, const float * g, int64_t g_s1, const float * shexp, int64_t sh_s1,
++                          const float * moe, int64_t moe_s1, float * dst, int n, int nt) {
++    const int64_t k = (int64_t) n * nt;
++    GGML_ASSERT(k < INT_MAX);
++    const int bs = 256;
++    k_shexp_tail<<<(k + bs - 1) / bs, bs, 0, stream>>>(g, g_s1, shexp, sh_s1, moe, moe_s1, dst, n, nt);
++}
+diff --git a/ggml/src/ggml-cuda/hc-fuse.cuh b/ggml/src/ggml-cuda/hc-fuse.cuh
+new file mode 100644
+index 0000000..4884847
+--- /dev/null
++++ b/ggml/src/ggml-cuda/hc-fuse.cuh
+@@ -0,0 +1,24 @@
++#pragma once
++#include "common.cuh"
++
++void ggml_cuda_hc_combine(cudaStream_t stream, const float * res, const float * blk, const float * inj, float * dst,
++                          int n_embd, int hc, int nt, int64_t inj_s1, int64_t blk_s1, int64_t blk_s2, int64_t res_s1, int64_t res_s2,
++                          float s1, float b1, float s2, float b2, bool mul_b_first, bool add_res_first);
++
++void ggml_cuda_hc_mix_tail(cudaStream_t stream, const float * u, const float * xn, float * dst, int n_embd, int hc, int nt,
++                           int64_t u_s1, int64_t xn_s1, float s, float b, unsigned acc_first_mask);
++
++void ggml_cuda_scale_silu(cudaStream_t stream, const float * x, float * dst, int64_t n, float s, float b);
++
++// RMS_NORM over [ne0, ne1, ...] rows, RESHAPE to [ne0*ne1, ...], MUL by a [ne0*ne1] weight: one rms_norm_f32<.., true>
++// launch (same block size, so the same sum of squares; then (scale*x)*w as the unfused pair computes it).
++void ggml_cuda_op_rms_norm_reshape_mul(ggml_backend_cuda_context & ctx, ggml_tensor * rms, ggml_tensor * mul, const ggml_tensor * w);
++
++void ggml_cuda_gdn_gates(cudaStream_t stream, const float * alpha, int64_t alpha_s1, const float * dt, const float * a, float * gate,
++                         const float * beta_in, float * beta_out, int nh, int nt);
++
++void ggml_cuda_shexp_tail(cudaStream_t stream, const float * g, int64_t g_s1, const float * shexp, int64_t sh_s1,
++                          const float * moe, int64_t moe_s1, float * dst, int n, int nt);
++
++// two L2_NORMs of the same shape (the GDN q and k) in one launch of the same l2_norm_f32 body
++void ggml_cuda_op_l2_norm_pair(ggml_backend_cuda_context & ctx, ggml_tensor * a, ggml_tensor * b);
+diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
+index c3758cd..4e3e6fa 100644
+--- a/ggml/src/ggml-cuda/norm.cu
++++ b/ggml/src/ggml-cuda/norm.cu
+@@ -1,4 +1,5 @@
+ #include "norm.cuh"
++#include "hc-fuse.cuh"
+ #include <cstdint>
+ 
+ template <int block_size>
+@@ -696,3 +697,78 @@ void ggml_cuda_op_l2_norm(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+ 
+     l2_norm_f32_cuda(src0_d, dst_d, ne00, ne01, ne02, ne03, s01, s02, s03, eps, stream);
+ }
++
++// GGML_CUDA_FUSE_HC: RMS_NORM -> RESHAPE -> MUL (the hyper-connection grouped norm: rows of n_embd, then a weight over
++// the whole hc*n_embd layout). The weight is read as [ne0, ne1] rows, so it lines up with the rms rows; the block size is
++// chosen from ncols exactly as for the unfused rms_norm, so the sum of squares, scale and (scale*x)*w are the same.
++void ggml_cuda_op_rms_norm_reshape_mul(ggml_backend_cuda_context & ctx, ggml_tensor * rms, ggml_tensor * mul, const ggml_tensor * w) {
++    const ggml_tensor * src = rms->src[0];
++    float eps = 0.0f;
++    memcpy(&eps, rms->op_params, sizeof(float));
++    GGML_ASSERT(src->type == GGML_TYPE_F32 && w->type == GGML_TYPE_F32 && mul->type == GGML_TYPE_F32);
++    GGML_ASSERT(src->nb[0] == sizeof(float) && ggml_is_contiguous(w) && ggml_is_contiguous(mul));
++    GGML_ASSERT(ggml_nelements(w) == src->ne[0] * src->ne[1]);
++    rms_norm_mul_f32_cuda((const float *) src->data, (const float *) w->data, nullptr, (float *) mul->data,
++                          src->ne[0], src->ne[1], src->ne[2], src->ne[3],
++                          src->nb[1] / sizeof(float), src->nb[2] / sizeof(float), src->nb[3] / sizeof(float),
++                          /*mul_s01*/ src->ne[0], /*mul_s02*/ 0, /*mul_s03*/ 0,
++                          src->ne[0], src->ne[1], 1, 1,
++                          0, 0, 0, 0, 0, 0, 0,
++                          eps, ctx.stream());
++}
++
++// GGML_CUDA_FUSE_HC: two L2_NORMs of the same shape in one launch. blockIdx.z selects the tensor; each block runs the
++// l2_norm_f32 body above unchanged (same block_size for the same ncols, same partial sums, block_reduce, scale), so
++// every row is bit-identical to its own launch.
++template <int block_size>
++static __global__ void l2_norm_f32_pair(
++        const float * x0, float * dst0, const float * x1, float * dst1, const int ncols,
++        const int64_t s01, const int64_t s02, const int64_t s11, const int64_t s12, const float eps) {
++    const int nrows     = gridDim.x;
++    const int row       = blockIdx.x;
++    const int channel   = blockIdx.y;
++    const int tid       = threadIdx.x;
++
++    const float * x   = blockIdx.z == 0 ? x0 + channel*s02 + row*s01 : x1 + channel*s12 + row*s11;
++    float       * dst = (blockIdx.z == 0 ? dst0 : dst1) + ((int64_t) channel*nrows + row)*ncols;
++
++    float tmp = 0.0f; // partial sum for thread in warp
++
++    ggml_cuda_pdl_sync();
++    for (int col = tid; col < ncols; col += block_size) {
++        const float xi = x[col];
++        tmp += xi * xi;
++    }
++
++    // sum up partial sums
++    extern __shared__ float s_sum[];
++    tmp = block_reduce<block_reduce_method::SUM, block_size>(tmp, s_sum);
++    ggml_cuda_pdl_lc();
++
++    const float scale = rsqrtf(fmaxf(tmp, eps * eps));
++
++    for (int col = tid; col < ncols; col += block_size) {
++        dst[col] = scale * x[col];
++    }
++}
++
++void ggml_cuda_op_l2_norm_pair(ggml_backend_cuda_context & ctx, ggml_tensor * a, ggml_tensor * b) {
++    const ggml_tensor * xa = a->src[0];
++    const ggml_tensor * xb = b->src[0];
++    float eps = 0.0f;
++    memcpy(&eps, a->op_params, sizeof(float));
++    GGML_ASSERT(xa->type == GGML_TYPE_F32 && xb->type == GGML_TYPE_F32 && xa->nb[0] == sizeof(float) && xb->nb[0] == sizeof(float));
++    GGML_ASSERT(ggml_are_same_shape(xa, xb) && xa->ne[3] == 1);
++    const int ncols = xa->ne[0];
++    const dim3 blocks_num(xa->ne[1], xa->ne[2], 2);
++    cudaStream_t stream = ctx.stream();
++    if (ncols < 1024) {
++        l2_norm_f32_pair<WARP_SIZE><<<blocks_num, dim3(WARP_SIZE, 1, 1), 0, stream>>>(
++            (const float *) xa->data, (float *) a->data, (const float *) xb->data, (float *) b->data, ncols,
++            xa->nb[1] / 4, xa->nb[2] / 4, xb->nb[1] / 4, xb->nb[2] / 4, eps);
++    } else {
++        l2_norm_f32_pair<1024><<<blocks_num, dim3(1024, 1, 1), 32 * sizeof(float), stream>>>(
++            (const float *) xa->data, (float *) a->data, (const float *) xb->data, (float *) b->data, ncols,
++            xa->nb[1] / 4, xa->nb[2] / 4, xb->nb[1] / 4, xb->nb[2] / 4, eps);
++    }
++}

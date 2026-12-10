@@ -1,0 +1,116 @@
+{
+ "argv": [
+  "/data/pvc-release-speed-20261209/release-bin/llama-server",
+  "-m",
+  "/data/models/Qwen2.5-0.5B-Instruct/qwen2.5-0.5b-instruct-q8_0.gguf",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "18950",
+  "-ngl",
+  "99",
+  "-c",
+  "8192"
+ ],
+ "plain": {
+  "text": "The primary colors are red, green, and blue. Each of these colors has its own unique properties and uses in various fields of art, science, and technology. Here are the facts about each primary color:\n\n1. Red: Red is",
+  "prompt_n": 40,
+  "cache_n": 0,
+  "predicted_n": 48
+ },
+ "system": {
+  "text": "Three primary colors are red, blue, and yellow. \n\nFact about each:\n1. Red is the most widely used color in the world.\n2. Blue is the color of the sky and the ocean.\n3. Yellow is the color",
+  "prompt_n": 30,
+  "cache_n": 5,
+  "predicted_n": 48
+ },
+ "conversation": [
+  {
+   "text": "Lighthouses are beacon lights that guide ships and boats to their destinations, often serving as a crucial navigational aid in coastal areas.",
+   "prompt_n": 13,
+   "cache_n": 19,
+   "predicted_n": 28
+  },
+  {
+   "text": "Ferries are large passenger ships that transport passengers and cargo across water, often serving as a vital link between land and sea.",
+   "prompt_n": 17,
+   "cache_n": 59,
+   "predicted_n": 27
+  },
+  {
+   "text": "One idea for an old-fashioned lighthouse is the one that was built in the 18th century.",
+   "prompt_n": 23,
+   "cache_n": 102,
+   "predicted_n": 23
+  },
+  {
+   "text": "Our chat was about lighthouses and ferries. Lighthouses are beacon lights that guide ships and boats, while ferries are large passenger ships that transport passengers and cargo across water.",
+   "prompt_n": 19,
+   "cache_n": 147,
+   "predicted_n": 39
+  }
+ ],
+ "interleaved": [
+  {
+   "text": "An owl is a bird of prey, specifically a member of the family Strigidae. Owls are known for their ability to fly silently, which is a significant advantage in hunting for prey. They have a unique anatomy that allows them",
+   "prompt_n": 13,
+   "cache_n": 24,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 1
+  },
+  {
+   "text": "Volcanoes are fascinating geological features that play a crucial role in shaping our planet's landscape. They are formed through the process of volcanic activity, which involves the release of magma and lava from the Earth's crust. Volcanoes can be",
+   "prompt_n": 8,
+   "cache_n": 29,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 1
+  },
+  {
+   "text": "An owl is a bird of prey, specifically a member of the family Strigidae. Owls are known for their ability to fly silently, which is a significant advantage in hunting for prey. They have a unique anatomy that allows them",
+   "prompt_n": 16,
+   "cache_n": 84,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 2
+  },
+  {
+   "text": "Volcanoes are the most active and destructive geological phenomena on Earth. They are formed through the process of volcanic activity, which involves the release of magma and lava from the Earth's crust. Volcanoes can be found on the surface of",
+   "prompt_n": 16,
+   "cache_n": 84,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 2
+  },
+  {
+   "text": "An owl is a bird of prey, specifically a member of the family Strigidae. Owls are known for their ability to fly silently, which is a significant advantage in hunting for prey. They have a unique anatomy that allows them",
+   "prompt_n": 17,
+   "cache_n": 147,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 3
+  },
+  {
+   "text": "Lava is a molten, viscous form of magma that is produced by volcanic eruptions. It is composed of liquid rock, gas, and water, and it is the primary source of lava flows and lava flows. Lava can",
+   "prompt_n": 16,
+   "cache_n": 147,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 3
+  }
+ ],
+ "with_session_id": {
+  "text": "Hello, how can I help you today?",
+  "prompt_n": 11,
+  "cache_n": 24,
+  "predicted_n": 10
+ },
+ "log_slot_selection": {
+  "selected slot by LCP similarity": 12,
+  "selected slot by LRU": 1,
+  "PVC lane": 0,
+  "non-PVC slot": 0,
+  "PVC": 2
+ }
+}

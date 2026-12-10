@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:45:00 -0500
+Subject: [PATCH 12/18] CUDA: warp-per-row float mat-vec for short rows
+
+For F32/BF16 mat-vec rows that need at most one loop trip per thread, use
+one warp per row instead of a 128-256 thread block per row. Each lane
+keeps the per-warp partial sums of the stock kernel in separate registers
+and reduces them in the stock butterfly order, so results are
+bit-identical.
+
+Off by default; GGML_CUDA_MMVF_SHORT_ROWS=1 turns it on.
+
+Checked over 149 shapes (F32/BF16, row lengths 66-512, 1-8192 rows,
+broadcast channels): output hashes equal. On a Tesla M40, BF16 256x8192
+(Qwen4 hyper-connection up-projections) went from 79 to 45 us.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/mmvf.cu | 109 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 109 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/mmvf.cu b/ggml/src/ggml-cuda/mmvf.cu
+index d7dbc8b..b07067f 100644
+--- a/ggml/src/ggml-cuda/mmvf.cu
++++ b/ggml/src/ggml-cuda/mmvf.cu
+@@ -378,6 +378,93 @@ static __global__ void mul_mat_vec_f(
+     }
+ }
+ 
++// Short rows: when each thread of the block_size-wide kernel above takes at most a few steps, a block per row
++// spends its time on block scheduling, shared memory and __syncthreads (on an M40, 8192 blocks for a 256-wide
++// BF16 matrix ran at ~55 GB/s). Here one warp owns a row and keeps the block_size/warp_size per-warp partial sums
++// of mul_mat_vec_f in separate registers: the same products, accumulated in the same order, then reduced in the
++// same butterfly order (per-warp sums, then lane w <- sum of warp w, zeros elsewhere). Bit-identical results.
++template <typename T, int block_size, int rows_per_block>
++static __global__ void mul_mat_vec_f_short_rows(
++        const T * x_ptr, const float * y_ptr, float * dst_ptr, const int ncols2, const int nrows, const int stride_row,
++        const uint3 channel_ratio, const int stride_channel_x, const int stride_channel_y, const int stride_channel_dst,
++        const uint3 sample_ratio, const int stride_sample_x, const int stride_sample_y, const int stride_sample_dst) {
++    constexpr int warp_size = ggml_cuda_get_physical_warp_size();
++    constexpr int nw        = block_size / warp_size;
++    const int lane        = threadIdx.x % warp_size;
++    const int row         = blockIdx.x*rows_per_block + threadIdx.x / warp_size;
++    const int channel_dst = blockIdx.y;
++    const int sample_dst  = blockIdx.z;
++
++    ggml_cuda_pdl_sync();
++    if (row >= nrows) {
++        return; // the whole warp shares the row
++    }
++    const int channel_x = fastdiv((uint32_t) channel_dst, channel_ratio);
++    const int channel_y = channel_dst;
++    const int sample_x  = fastdiv((uint32_t) sample_dst, sample_ratio);
++    const int sample_y  = sample_dst;
++
++    const T * GGML_CUDA_RESTRICT x = x_ptr + int64_t(sample_x)*stride_sample_x + channel_x*stride_channel_x + row*stride_row;
++    const float2 * GGML_CUDA_RESTRICT y2 =
++        (const float2 *) (y_ptr + int64_t(sample_y)*stride_sample_y + channel_y*stride_channel_y);
++    float * GGML_CUDA_RESTRICT dst = dst_ptr + int64_t(sample_dst)*stride_sample_dst + channel_dst*stride_channel_dst;
++
++    float sumf[nw];
++#pragma unroll
++    for (int w = 0; w < nw; ++w) {
++        sumf[w] = 0.0f;
++    }
++#pragma unroll
++    for (int w = 0; w < nw; ++w) {
++        // thread w*warp_size + lane of mul_mat_vec_f
++        if constexpr (std::is_same_v<T, float>) {
++            const float2 * x2 = (const float2 *) x;
++            for (int col2 = w*warp_size + lane; col2 < ncols2; col2 += block_size) {
++                const float2 tmpx = x2[col2];
++                const float2 tmpy = y2[col2];
++                ggml_cuda_mad(sumf[w], tmpx.x, tmpy.x);
++                ggml_cuda_mad(sumf[w], tmpx.y, tmpy.y);
++            }
++        } else {
++            const nv_bfloat162 * x2 = (const nv_bfloat162 *) x;
++            for (int col2 = w*warp_size + lane; col2 < ncols2; col2 += block_size) {
++                const nv_bfloat162 tmpx = x2[col2];
++                const float2 tmpy = y2[col2];
++                ggml_cuda_mad(sumf[w], tmpx.x, tmpy.x);
++                ggml_cuda_mad(sumf[w], tmpx.y, tmpy.y);
++            }
++        }
++    }
++
++    ggml_cuda_pdl_lc();
++    float value = 0.0f;
++#pragma unroll
++    for (int w = 0; w < nw; ++w) {
++        const float s = warp_reduce_sum<warp_size>(sumf[w]);
++        if (lane == w) {
++            value = s;
++        }
++    }
++    value = warp_reduce_sum<warp_size>(value);
++    if (lane == 0) {
++        dst[row] = value;
++    }
++}
++
++template <typename T, int block_size>
++static void launch_mul_mat_vec_f_short_rows(
++        const T * x, const float * y, float * dst, const int64_t ncols2, const int64_t nrows, const int64_t stride_row,
++        const uint3 channel_ratio, const int stride_channel_x, const int stride_channel_y, const int stride_channel_dst,
++        const uint3 sample_ratio, const int stride_sample_x, const int stride_sample_y, const int stride_sample_dst,
++        const int64_t nchannels_dst, const int64_t nsamples_dst, const int warp_size, cudaStream_t stream) {
++    constexpr int rows_per_block = 4;
++    const dim3 block_nums((nrows + rows_per_block - 1)/rows_per_block, nchannels_dst, nsamples_dst);
++    const dim3 block_dims(rows_per_block*warp_size, 1, 1);
++    mul_mat_vec_f_short_rows<T, block_size, rows_per_block><<<block_nums, block_dims, 0, stream>>>(
++        x, y, dst, ncols2, nrows, stride_row, channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
++        sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst);
++}
++
+ template<typename T, typename type_acc, int ncols_dst, int block_size, bool is_multi_token_id = false>
+ static void mul_mat_vec_f_switch_fusion(
+         const T * x, const float * y, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, float * dst,
+@@ -446,6 +533,28 @@ void launch_mul_mat_vec_f_cuda(
+ 
+     const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr;
+ 
++#if !defined(GGML_USE_HIP)
++    // one step per thread or fewer: route to the bit-identical warp-per-row kernel (see mul_mat_vec_f_short_rows)
++    if constexpr (ncols_dst == 1 && !is_multi_token_id && std::is_same_v<type_acc, float> &&
++                  (std::is_same_v<T, float> || std::is_same_v<T, nv_bfloat16>)) {
++        static const bool short_rows_enabled = getenv("GGML_CUDA_MMVF_SHORT_ROWS") != nullptr &&
++                                               atoi(getenv("GGML_CUDA_MMVF_SHORT_ROWS")) != 0;
++        if (short_rows_enabled && !has_fusion && ids == nullptr && warp_size == 32 && niter_best == 1 &&
++                block_size_best > warp_size && nrows <= INT_MAX && stride_row <= INT_MAX) {
++            switch (block_size_best) {
++#define SHORT_ROWS_CASE(bs) case bs: launch_mul_mat_vec_f_short_rows<T, bs>(x, y, dst, ncols/2, nrows, stride_row, \
++                    channel_ratio_fd, stride_channel_x, stride_channel_y, stride_channel_dst, \
++                    sample_ratio_fd, stride_sample_x, stride_sample_y, stride_sample_dst, \
++                    nchannels_dst, nsamples_or_ntokens, warp_size, stream); return;
++                SHORT_ROWS_CASE(64) SHORT_ROWS_CASE(96) SHORT_ROWS_CASE(128) SHORT_ROWS_CASE(160)
++                SHORT_ROWS_CASE(192) SHORT_ROWS_CASE(224) SHORT_ROWS_CASE(256)
++#undef SHORT_ROWS_CASE
++                default: break;
++            }
++        }
++    }
++#endif // !defined(GGML_USE_HIP)
++
+     const int nbytes_shared = warp_size*sizeof(float) + (has_fusion ? warp_size*sizeof(float) : 0);
+     const dim3 block_nums(nrows, nchannels_dst, nsamples_or_ntokens);
+     const dim3 block_dims(block_size_best, 1, 1);

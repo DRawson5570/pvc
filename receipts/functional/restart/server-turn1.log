@@ -1,0 +1,22 @@
+0.00.008.884 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.009.149 W srv  llama_server: -----------------
+0.00.009.152 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.009.152 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.009.153 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.009.153 W srv  llama_server: -----------------
+0.00.010.580 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.443.887 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.02.397.058 I cmn          init: llama threadpool init, n_threads = 20
+0.02.667.253 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.677.342 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.02.677.431 I srv  llama_server: model loaded
+0.02.677.439 I srv  llama_server: listening on http://127.0.0.1:18931
+0.02.998.068 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.02.998.158 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.05.741.811 I slot print_timing: id  0 | task 0 | prompt eval time =    1569.47 ms /    48 tokens (   32.70 ms per token,    30.58 tokens per second)
+0.05.741.818 I slot print_timing: id  0 | task 0 |        eval time =    1174.05 ms /    21 tokens (   58.70 ms per token,    17.04 tokens per second)
+0.05.741.820 I slot print_timing: id  0 | task 0 |       total time =    2743.51 ms /    69 tokens
+0.05.741.843 I slot print_timing: id  0 | task 0 |    graphs reused =         20
+0.05.741.941 I slot      release: id  0 | task 0 | stop processing: n_tokens = 68, truncated = 0
+0.06.088.959 I slot      release: id  0 | task 0 | PVC saved: 68 cells to ~/pvc-release-build-20261209/r5/gpu-store/restart-check-1796863326.pvc (save 0.12s, manifest 0.04s)
+0.06.144.480 I srv    operator(): operator(): cleaning up before exit...

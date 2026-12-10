@@ -1,0 +1,46 @@
+2026-12-09T19:58:45-05:00
+source (materialized) commit 7102770ae03b6057d62639d98305fafbda05c1eb tree 8093f6713d18e13c55709bcdb76e606ececa7a35
+2ff3b502773913f527d1f911f24b853c8c9b397660a7e165f7d9e702c6dc5f1d  ~/pvc-release-build-20261209/r5/cpu/bin/llama-server
+0d3a9e79893a7ec6726225d4465b7241e8eb222a4bb559f0deb981636d498666  ~/pvc-release-build-20261209/r5/cpu/bin/libllama.so.0.3.0
+502d67ecf3dcae590e784162137059effa14e93326c2ddb213ca23dddb2cffe2  ~/pvc-release-build-20261209/r5/cpu/bin/libllama-server-impl.so
+== one server: session paths, /pvc arguments, malformed pages, symlinked sidecar
+server pid 556654
+paths exit 0
+ALL PASS
+tests exit 0
+args: all 400 = True | up = True
+malformed trunc http 200 up True
+malformed klen-huge http 200 up True
+malformed ncells-huge http 200 up True
+malformed klen-short http 200 up True
+symlink: untouched True | failure logged, no 'PVC saved': True
+server up at end: True
+== non-string name
+save {"name": 5} -> 400
+load {"name": 5} -> 400
+save {"name": ["a"]} -> 400
+load {"name": ["a"]} -> 400
+save {"name": null} -> 400
+load {"name": null} -> 400
+health 200
+total 977668
+drwx------ 2 user user     4096 Dec  9 19:59 .
+drwxrwxr-x 3 user user     4096 Dec  9 19:59 ..
+-rw------- 1 user user 66827060 Dec  9 19:58 args-check-ok.pvc
+-rw------- 1 user user 67310900 Dec  9 19:59 bad-klen-huge.pvc
+-rw------- 1 user user 66158760 Dec  9 19:59 bad-klen-huge.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:59 bad-klen-short.pvc
+-rw------- 1 user user 66158760 Dec  9 19:59 bad-klen-short.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:59 bad-ncells-huge.pvc
+-rw------- 1 user user 66158760 Dec  9 19:59 bad-ncells-huge.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:59 bad-trunc.pvc
+-rw------- 1 user user 66158696 Dec  9 19:59 bad-trunc.pvc.last.tok
+-rw------- 1 user user 66827060 Dec  9 19:58 paths-check-1796864328-copy.pvc
+-rw------- 1 user user 66827060 Dec  9 19:58 paths-check-1796864328.pvc
+-rw------- 1 user user 66158660 Dec  9 19:58 paths-check-1796864328.pvc.last.tok
+-rw------- 1 user user 67449140 Dec  9 19:58 real-page.pvc
+-rw------- 1 user user 66158720 Dec  9 19:58 real-page.pvc.last.tok
+-rw------- 1 user user 66942260 Dec  9 19:59 sym-test.pvc
+server exit 0
+2026-12-09T19:59:24-05:00
+RUNDONE

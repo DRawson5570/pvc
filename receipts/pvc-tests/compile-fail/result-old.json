@@ -1,0 +1,14 @@
+{
+ "first": [
+  500,
+  "{\"error\":{\"code\":500,\"message\":\"PVC page store does not fit in memory; lower LLAMA_PVC_PREALLOC_CELLS or leave it unset so the store is sized from free memory\",\"type\":\"server_error\"}}"
+ ],
+ "alive_after_first": true,
+ "health_after_first": "ConnectionResetError(104, 'Connection reset by peer')",
+ "second": [
+  -1,
+  "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+ ],
+ "alive_after_second": false,
+ "health_after_second": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+}

@@ -1,0 +1,14 @@
+q8_0 ncols=2048 nrows=12288 ch=0/0 s=1 hash=bfd545aa917aa738 us=123.1 weightGBs=217 rerun=ok
+q8_0 ncols=4096 nrows=2048 ch=0/0 s=1 hash=1105e51198fbb466 us=59.6 weightGBs=150 rerun=ok
+q8_0 ncols=2048 nrows=8192 ch=0/0 s=1 hash=79972087e51cdd57 us=88.8 weightGBs=201 rerun=ok
+q8_0 ncols=2048 nrows=512 ch=0/0 s=1 hash=0a94b2760c3b5466 us=20.6 weightGBs=54 rerun=ok
+q8_0 ncols=512 nrows=2048 ch=0/0 s=1 hash=5f57d3e1347ee306 us=21.7 weightGBs=51 rerun=ok
+q8_0 ncols=2048 nrows=248320 ch=0/0 s=1 hash=8f5359f28bad1aa9 us=2105.0 weightGBs=257 rerun=ok
+q8_0 ncols=3072 nrows=1000 ch=0/0 s=1 hash=2e84d978cd55669c us=33.4 weightGBs=98 rerun=ok
+q8_0 ncols=8192 nrows=1024 ch=0/0 s=1 hash=a043406bb43ac44c us=59.1 weightGBs=151 rerun=ok
+q8_0 ncols=1024 nrows=4100 ch=0/0 s=1 hash=84251f261ebf3771 us=38.6 weightGBs=115 rerun=ok
+q8_0 ncols=2048 nrows=2050 ch=0/0 s=1 hash=238bc24057e429d0 us=42.2 weightGBs=106 rerun=ok
+q8_0 ncols=2048 nrows=512 ch=256/8 s=1 hash=779ca9b4be4b1709 us=53.6 weightGBs=166 rerun=ok
+q8_0 ncols=512 nrows=2048 ch=256/8 s=1 hash=eeeef9a9ddc71cf7 us=61.7 weightGBs=144 rerun=ok
+q8_0 ncols=4096 nrows=1024 ch=64/4 s=1 hash=5772231d32d9e757 us=113.6 weightGBs=157 rerun=ok
+total 2.82 ms

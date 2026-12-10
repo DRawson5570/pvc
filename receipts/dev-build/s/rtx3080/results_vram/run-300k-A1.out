@@ -1,0 +1,28 @@
+=== 13:43:23 300k A1 EXTRA=--ubatch 512 --pvc-cells 204800 ===
+[1;36m[     0.0 s][0m Measurement M | 300,000-token prompt | phase A1 | NATIVE (PVC disabled), -c 301056 | NVIDIA GeForce RTX 3080, GPU-UUID, 682 MiB, 0 %
+[1;36m[     0.0 s][0m $ ~/build-pvc-host-g6/bin/llama-server -m /data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf -c 301056 -np 1 -ngl 99 --n-cpu-moe 40 --fit off -b 2048 -ub 512 -t 12 -fa on --no-context-shift --slot-save-path /dev/shm/measure-all-slots-300k/ --host 127.0.0.1 --port 18331 --alias qwen4-base -lv 4
+[K[1;33m[stopwatch    0.0 s][0m loading model...[K[1;33m[stopwatch    0.5 s][0m loading model...[K[1;33m[stopwatch    1.0 s][0m loading model...[1;36m[     1.6 s][0m FAILED: RuntimeError("server exited 1 before readiness\n0.00.880.228 I llama_kv_cache:      CUDA0 KV buffer size =  5880.00 MiB\n0.00.888.846 I llama_kv_cache: size = 5880.00 MiB (301056 cells,  10 layers,  1/1 seqs), K (f16): 2940.00 MiB, V (f16): 2940.00 MiB\n0.00.888.848 I llama_kv_cache: attn_rot_k = 0, n_embd_head_k_all = 256\n0.00.888.848 I llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256\n0.00.889.075 I llama_memory_recurrent:      CUDA0 RS buffer size =    63.09 MiB\n0.00.889.084 I llama_memory_recurrent: size =   63.09 MiB (     1 cells,  40 layers,  1 seqs  0 rs_seq), R (f32):    2.81 MiB, S (f32):   60.00 MiB, P (f32):    0.28 MiB\n0.00.889.087 I operator(): creating indexer KV cache, size = 301056 cells\n0.00.892.898 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 2205.00 MiB on device 0: cudaMalloc failed: out of memory\n0.00.892.901 E alloc_tensor_range: failed to allocate CUDA0 buffer of size 2312110080\n0.00.899.434 E llama_init_from_model: failed to initialize the context: failed to allocate buffer for kv cache\n0.00.899.440 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.00.899.442 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.00.899.445 E srv    load_model: model loaded but context creation failed (likely VRAM exhaustion), '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.00.899.446 I srv    operator(): operator(): cleaning up before exit...\n0.00.899.919 E srv  llama_server: exiting due to model loading error")
+[1;36m[     1.6 s][0m server stopped
+Traceback (most recent call last):
+  File [35m"/data/measure_all_20261209/s_run.py"[0m, line [35m293[0m, in [35m<module>[0m
+    ph['load_seconds'] = [31mstart_server[0m[1;31m()[0m
+                         [31m~~~~~~~~~~~~[0m[1;31m^^[0m
+  File [35m"/data/measure_all_20261209/s_run.py"[0m, line [35m128[0m, in [35mstart_server[0m
+    raise RuntimeError(f'server exited {server.returncode} before readiness\n{tail}')
+[1;35mRuntimeError[0m: [35mserver exited 1 before readiness
+0.00.880.228 I llama_kv_cache:      CUDA0 KV buffer size =  5880.00 MiB
+0.00.888.846 I llama_kv_cache: size = 5880.00 MiB (301056 cells,  10 layers,  1/1 seqs), K (f16): 2940.00 MiB, V (f16): 2940.00 MiB
+0.00.888.848 I llama_kv_cache: attn_rot_k = 0, n_embd_head_k_all = 256
+0.00.888.848 I llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256
+0.00.889.075 I llama_memory_recurrent:      CUDA0 RS buffer size =    63.09 MiB
+0.00.889.084 I llama_memory_recurrent: size =   63.09 MiB (     1 cells,  40 layers,  1 seqs  0 rs_seq), R (f32):    2.81 MiB, S (f32):   60.00 MiB, P (f32):    0.28 MiB
+0.00.889.087 I operator(): creating indexer KV cache, size = 301056 cells
+0.00.892.898 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 2205.00 MiB on device 0: cudaMalloc failed: out of memory
+0.00.892.901 E alloc_tensor_range: failed to allocate CUDA0 buffer of size 2312110080
+0.00.899.434 E llama_init_from_model: failed to initialize the context: failed to allocate buffer for kv cache
+0.00.899.440 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.899.442 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.899.445 E srv    load_model: model loaded but context creation failed (likely VRAM exhaustion), '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.899.446 I srv    operator(): operator(): cleaning up before exit...
+0.00.899.919 E srv  llama_server: exiting due to model loading error[0m
+=== 13:43:24 300k A1 exit 1 ===

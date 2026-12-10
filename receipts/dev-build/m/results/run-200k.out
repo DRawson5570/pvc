@@ -1,0 +1,28 @@
+=== 11:46:38 200k A1 ===
+[1;36m[     0.0 s][0m Measurement M | 200,000-token prompt | phase A1 | NATIVE (PVC disabled), -c 200704 | NVIDIA GeForce RTX 3080, GPU-UUID, 711 MiB, 5 %
+[1;36m[     0.1 s][0m $ ~/build-pvc-host-g6/bin/llama-server -m /data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf -c 200704 -np 1 -ngl 99 --n-cpu-moe 40 --fit off -b 2048 -ub 2048 -t 12 -fa on --no-context-shift --slot-save-path /dev/shm/video-m-slots-200k/ --host 127.0.0.1 --port 18320 --alias qwen4-base -lv 4
+[K[1;33m[stopwatch    0.0 s][0m loading model...[K[1;33m[stopwatch    0.5 s][0m loading model...[K[1;33m[stopwatch    1.0 s][0m loading model...[1;36m[     1.6 s][0m FAILED: RuntimeError("server exited 1 before readiness\n0.01.067.438 I llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256\n0.01.068.314 I sched_reserve: reserving ...\n0.01.087.697 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:\n0.01.089.865 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled\n0.01.091.650 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled\n0.01.093.391 I resolve_fused_ops: fused DeepSeek V4 HC post enabled\n0.01.097.155 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 5586.00 MiB on device 0: cudaMalloc failed: out of memory\n0.01.097.158 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 5857345664\n0.01.097.159 E graph_reserve: failed to allocate compute buffers\n0.01.106.822 E llama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers\n0.01.106.829 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.01.106.832 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.01.106.835 E srv    load_model: model loaded but context creation failed (likely VRAM exhaustion), '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'\n0.01.106.836 I srv    operator(): operator(): cleaning up before exit...\n0.01.107.290 E srv  llama_server: exiting due to model loading error")
+[1;36m[     1.6 s][0m server stopped
+Traceback (most recent call last):
+  File [35m"/data/video_m_20261209/m_run.py"[0m, line [35m270[0m, in [35m<module>[0m
+    ph['load_seconds'] = [31mstart_server[0m[1;31m()[0m
+                         [31m~~~~~~~~~~~~[0m[1;31m^^[0m
+  File [35m"/data/video_m_20261209/m_run.py"[0m, line [35m119[0m, in [35mstart_server[0m
+    raise RuntimeError(f'server exited {server.returncode} before readiness\n{tail}')
+[1;35mRuntimeError[0m: [35mserver exited 1 before readiness
+0.01.067.438 I llama_kv_cache: attn_rot_v = 0, n_embd_head_k_all = 256
+0.01.068.314 I sched_reserve: reserving ...
+0.01.087.697 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.01.089.865 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.01.091.650 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.01.093.391 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.01.097.155 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 5586.00 MiB on device 0: cudaMalloc failed: out of memory
+0.01.097.158 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 5857345664
+0.01.097.159 E graph_reserve: failed to allocate compute buffers
+0.01.106.822 E llama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers
+0.01.106.829 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.106.832 E cmn  common_init_: failed to create context with model '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.106.835 E srv    load_model: model loaded but context creation failed (likely VRAM exhaustion), '/data/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.106.836 I srv    operator(): operator(): cleaning up before exit...
+0.01.107.290 E srv  llama_server: exiting due to model loading error[0m
+=== 11:46:39 200k A1 exit 1 ===

@@ -1,0 +1,7 @@
+21:09:17 14.77 ffmpeg=1 browser=10
+21:09:23 14.79 ffmpeg=0 browser=10
+21:09:28 16.41 ffmpeg=1 browser=10
+21:09:33 17.90 ffmpeg=1 browser=10
+21:09:38 17.02 ffmpeg=1 browser=10
+21:09:43 16.38 ffmpeg=0 browser=10
+21:09:48 15.15 ffmpeg=0 browser=20

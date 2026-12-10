@@ -1,0 +1,22 @@
+on-r0 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r0 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r0 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 code   tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 prose  tokens SAME (128) | top-5 SAME vs off-r0
+off-r1 edit   tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r1 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 code   tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 prose  tokens SAME (128) | top-5 SAME vs off-r0
+off-r2 edit   tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 code   tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 prose  tokens SAME (128) | top-5 SAME vs off-r0
+on-r2 edit   tokens SAME (128) | top-5 SAME vs off-r0
+off code   median 16.67 tok/s over 3 runs: 16.34, 16.67, 16.99
+off prose  median 17.13 tok/s over 3 runs: 17.05, 17.13, 17.60
+off edit   median 16.48 tok/s over 3 runs: 15.17, 16.48, 17.44
+on  code   median 19.19 tok/s over 3 runs: 18.37, 19.19, 20.38
+on  prose  median 19.71 tok/s over 3 runs: 18.39, 19.71, 19.93
+on  edit   median 21.29 tok/s over 3 runs: 20.63, 21.29, 21.34
+VERDICT: IDENTICAL

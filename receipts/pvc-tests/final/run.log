@@ -1,0 +1,49 @@
+2026-12-09T19:27:43-05:00
+source commit ec0e0cd33c22411dd01a163a0140361d6c516234 tree dd41413ee16ac4d2c81f6214f1ed6dc12147edd3
+27cea47f9fd448b8b305d9adb812253adf014d35a49d6488aef29a24f3dfcd87  ~/pvc-fix2-20261209/final-cpu/bin/llama-server
+a3ea6ca69d6390e3e9239cc2bf79ea74ffd9b5a0db75cf5fa25fb2f6e61d3c95  ~/pvc-fix2-20261209/final-cpu/bin/libllama.so.0.3.0
+59806126825ec45a20a4e18e1188d15b4091113d6fb9e4d984a40b6c3277e764  ~/pvc-fix2-20261209/final-cpu/bin/libllama-server-impl.so
+== restart example
+{"files_after_turn1": ["restart-check-1796862463.pvc", "restart-check-1796862463.pvc.last.tok"], "turn2_reply": "LILAC-20820", "answer_correct": true}
+  | 0.03.304.315 I slot   operator(): id  0 | task 0 | PVC loaded: 69 cells from ~/pvc-fix2-20261209/receipts/final/store-restart/restart-check-1796862463.pvc
+  | 0.03.359.424 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 98 prompt tokens, 66 left to decode
+  | 0.03.385.051 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+  | 0.05.375.020 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 66 suffix tokens decoded (saved re-encoding 32 of 98 prompt tokens)
+  | 0.07.436.374 I slot      release: id  0 | task 0 | PVC saved: 107 cells to ~/pvc-fix2-20261209/receipts/final/store-restart/restart-check-1796862463.pvc (save 0.13s, manifest 0.36s)
+restart exit 0
+total 131628
+-rw------- 1 user user 68624180 Dec  9 19:29 restart-check-1796862463.pvc
+-rw------- 1 user user 66158948 Dec  9 19:29 restart-check-1796862463.pvc.last.tok
+== one server: session paths, /pvc arguments, malformed pages, symlinked sidecar
+server pid 3898171
+paths exit 0
+ALL PASS
+tests exit 0
+args: all 400 = True | up = True
+malformed trunc http 200 up True
+malformed klen-huge http 200 up True
+malformed ncells-huge http 200 up True
+malformed klen-short http 200 up True
+symlink: untouched True | failure logged, no 'PVC saved': True
+server up at end: True
+total 977664
+drwx------ 2 user user     4096 Dec  9 19:30 .
+drwxrwxr-x 5 user user     4096 Dec  9 19:30 ..
+-rw------- 1 user user 66827060 Dec  9 19:29 args-check-ok.pvc
+-rw------- 1 user user 67310900 Dec  9 19:29 bad-klen-huge.pvc
+-rw------- 1 user user 66158760 Dec  9 19:29 bad-klen-huge.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:30 bad-klen-short.pvc
+-rw------- 1 user user 66158760 Dec  9 19:30 bad-klen-short.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:29 bad-ncells-huge.pvc
+-rw------- 1 user user 66158760 Dec  9 19:29 bad-ncells-huge.pvc.last.tok
+-rw------- 1 user user 67310900 Dec  9 19:29 bad-trunc.pvc
+-rw------- 1 user user 66158696 Dec  9 19:29 bad-trunc.pvc.last.tok
+-rw------- 1 user user 66827060 Dec  9 19:29 paths-check-1796862564-copy.pvc
+-rw------- 1 user user 66827060 Dec  9 19:29 paths-check-1796862564.pvc
+-rw------- 1 user user 66158660 Dec  9 19:29 paths-check-1796862564.pvc.last.tok
+-rw------- 1 user user 67449140 Dec  9 19:29 real-page.pvc
+-rw------- 1 user user 66158720 Dec  9 19:29 real-page.pvc.last.tok
+-rw------- 1 user user 66942260 Dec  9 19:30 sym-test.pvc
+server exit 0
+2026-12-09T19:30:45-05:00
+RUNDONE

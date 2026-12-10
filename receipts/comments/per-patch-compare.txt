@@ -1,0 +1,18 @@
+01 CUDA: keep CUB argsort input and output keys separate        files= 0 non-C=0 short-rows-default-flip-reverted=no result: no changes
+02 CUDA: allow CUDA graphs below Ampere when asked              files= 1 non-C=0 short-rows-default-flip-reverted=no result:  1 SAME 
+03 CUDA: float-dequant mat-vec for GPUs without DP4A (mmvdq)    files= 2 non-C=0 short-rows-default-flip-reverted=no result:  2 SAME 
+04 PVC: paged virtual context in the engine                     files=15 non-C=0 short-rows-default-flip-reverted=no result:  15 SAME 
+05 PVC: server sessions                                         files=19 non-C=0 short-rows-default-flip-reverted=no result:  19 SAME 
+06 Qwen4: load the qwen4 tokenizer and fused trunk projections  files=19 non-C=0 short-rows-default-flip-reverted=no result:  19 SAME 
+07 Qwen4: normalize pooled index rows on CUDA grid.x            files=19 non-C=0 short-rows-default-flip-reverted=no result:  19 SAME 
+08 PVC: accept a page record that matches the prompt as text    files=20 non-C=0 short-rows-default-flip-reverted=no result:  20 SAME 
+09 CUDA: one thread per row for single-column float gathers     files=20 non-C=0 short-rows-default-flip-reverted=no result:  20 SAME 
+10 CUDA: skip fully masked tiles in the tile flash-attention kernel files=20 non-C=0 short-rows-default-flip-reverted=no result:  20 SAME 
+11 CUDA: grouped stable top-k for long rows                     files=20 non-C=0 short-rows-default-flip-reverted=no result:  20 SAME 
+12 CUDA: warp-per-row float mat-vec for short rows              files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+13 CUDA: small-K multi-row quantized mat-vec                    files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+14 CUDA: fused gate/up mat-vec on pre-Pascal GPUs when asked    files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+15 Qwen4: run fused projections as one mat-vec during decode when asked files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+16 CUDA: fused hyper-connection and gate kernels when asked     files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+17 CUDA: ILP and multi-row float mat-vec when asked             files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 
+18 PVC: keep session files inside LLAMA_PVC_DIR                 files=20 non-C=0 short-rows-default-flip-reverted=yes result:  20 SAME 

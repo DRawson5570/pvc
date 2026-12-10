@@ -1,0 +1,116 @@
+{
+ "argv": [
+  "~/pvc-fix-20261209/up-cpu/bin/llama-server",
+  "-m",
+  "~/pvc-release-build-20261209/r6/model05/qwen2.5-0.5b-instruct-q8_0.gguf",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "18950",
+  "-c",
+  "8192",
+  "-t",
+  "16"
+ ],
+ "plain": {
+  "text": "Three primary colors are red, green, and blue. Each of these colors has its own unique properties and uses in various fields of art, science, and technology. \n\n1. Red: Red is a primary color that is often associated with",
+  "prompt_n": 40,
+  "cache_n": 0,
+  "predicted_n": 48
+ },
+ "system": {
+  "text": "Three primary colors are red, blue, and yellow. \n\nFact about red: Red is the most widely used color in the world, used in everything from traffic lights to traffic signs.\n\nFact about blue: Blue is the color of the sky",
+  "prompt_n": 30,
+  "cache_n": 5,
+  "predicted_n": 48
+ },
+ "conversation": [
+  {
+   "text": "Lighthouses are beacon lights that guide ships and boats to their destinations, often serving as a crucial navigational aid in coastal areas.",
+   "prompt_n": 13,
+   "cache_n": 19,
+   "predicted_n": 28
+  },
+  {
+   "text": "Ferries are large passenger vessels that transport passengers and cargo across waterways, often serving as a means of transportation for tourists, business travelers, and other travelers.",
+   "prompt_n": 17,
+   "cache_n": 59,
+   "predicted_n": 34
+  },
+  {
+   "text": "One idea for an old-fashioned lighthouse is the one that was built in the 18th century.",
+   "prompt_n": 23,
+   "cache_n": 109,
+   "predicted_n": 23
+  },
+  {
+   "text": "Our chat was about lighthouses and ferries. Lighthouses are beacon lights that guide ships and boats, while ferries are large passenger vessels that transport passengers and cargo across waterways.",
+   "prompt_n": 19,
+   "cache_n": 154,
+   "predicted_n": 40
+  }
+ ],
+ "interleaved": [
+  {
+   "text": "An owl is a bird of prey, and they are known for their ability to hunt from a great height. Owls have a keen sense of hearing and can detect prey from a distance of up to 100 meters. They are",
+   "prompt_n": 13,
+   "cache_n": 24,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 1
+  },
+  {
+   "text": "Volcanoes are fascinating geological features that play a crucial role in shaping our planet's landscape. They are formed through the process of volcanic activity, which involves the release of magma and lava from the Earth's crust. Volcanoes can be",
+   "prompt_n": 8,
+   "cache_n": 29,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 1
+  },
+  {
+   "text": "An owl is a bird of prey, and they are known for their ability to hunt from a great height. Owls have a keen sense of hearing and can detect prey from a distance of up to 100 meters. They are",
+   "prompt_n": 16,
+   "cache_n": 84,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 2
+  },
+  {
+   "text": "Volcanoes are the result of the sudden release of molten rock, ash, and gases from the Earth's crust. They are formed through the process of volcanic activity, which involves the release of magma and lava from the Earth's crust",
+   "prompt_n": 16,
+   "cache_n": 84,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 2
+  },
+  {
+   "text": "An owl's eyes are large and powerful, allowing them to see in low light conditions. They have a unique ability to see in the dark, which is why they are often mistaken for nocturnal animals. Owls have a keen sense of",
+   "prompt_n": 17,
+   "cache_n": 147,
+   "predicted_n": 48,
+   "conv": "A",
+   "step": 3
+  },
+  {
+   "text": "Lava is a molten, viscous form of magma that is produced by volcanic eruptions. It is composed of a mixture of gases, including water vapor, carbon dioxide, and other volatile compounds. Lava is typically found in volcanic",
+   "prompt_n": 16,
+   "cache_n": 147,
+   "predicted_n": 48,
+   "conv": "B",
+   "step": 3
+  }
+ ],
+ "with_session_id": {
+  "text": "Hello, how can I help you today?",
+  "prompt_n": 11,
+  "cache_n": 24,
+  "predicted_n": 10
+ },
+ "log_slot_selection": {
+  "selected slot by LCP similarity": 12,
+  "selected slot by LRU": 1,
+  "PVC lane": 0,
+  "non-PVC slot": 0,
+  "PVC": 0
+ }
+}

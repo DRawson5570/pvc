@@ -1,0 +1,21 @@
+2026-12-09T17:02:51-05:00
+base commit 66cfbcdce9d566b1514f51e77e4e3a365bc86967 tree 87b37dde8c699828458af1c2d1b510927a3c10bc
+CMAKE_BUILD_TYPE:STRING=Release
+CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=52
+CMAKE_CUDA_HOST_COMPILER:UNINITIALIZED=g++-11
+GGML_NATIVE:BOOL=ON
+full tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+2026-12-09T17:06:55-05:00
+ 1 file changed, 22 deletions(-)
+no0009 tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee libggml-cuda sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+2026-12-09T17:07:28-05:00
+ 1 file changed, 13 deletions(-)
+no0010 tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3 libggml-cuda sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+2026-12-09T17:09:01-05:00
+ 1 file changed, 70 deletions(-)
+no0011 tree 5d8a45fb799bc7a2894c330b2d8346c8dbabdd2f libggml-cuda sha256 bfef8b4286fb3dd9627615aec92af24a389ac22d9d564170a37c7c7a79998345
+2026-12-09T17:10:24-05:00
+full-again tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 4b187ea34d9b7d41bdd16c1e7a3677b6c780f63a83a7bac770db8443ef00dbcd
+2026-12-09T17:10:44-05:00
+~/pvc-b5-20261209/libs/full/libggml-cuda.so.0.22.0 ~/pvc-b5-20261209/libs/full-again/libggml-cuda.so.0.22.0 differ: byte 209, line 1
+BUILD DONE

@@ -1,0 +1,15 @@
+=== 20:49:31 100k A1 load: 13.02 9.69 9.85 gpu: 760 MiB, 0 %
+=== 20:59:09 100k A1 exit 0 load mean 8.7 samples-with-ffmpeg 32 samples-with-browser 113 of 114
+=== 20:59:09 100k A3 load: 10.59 9.59 9.39 gpu: 727 MiB, 29 %
+=== 20:59:15 100k A3 exit 0 load mean 10.7 samples-with-ffmpeg 0 samples-with-browser 2 of 2
+=== 20:59:15 100k B1 load: 10.86 9.66 9.42 gpu: 711 MiB, 52 %
+=== 21:09:17 100k B1 exit 0 load mean 9.8 samples-with-ffmpeg 43 samples-with-browser 100 of 119
+=== 21:09:17 100k B2 load: 14.77 10.62 9.86 gpu: 637 MiB, 0 %
+=== 21:09:52 100k B2 exit 0 load mean 16.1 samples-with-ffmpeg 4 samples-with-browser 7 of 7
+=== 21:09:53 200k A1 load: 14.02 11.04 10.04 gpu: 598 MiB, 0 %
+=== 21:11:18 200k A1 exit 1 load mean 9.0 samples-with-ffmpeg 0 samples-with-browser 17 of 17
+skip A3: A1 failed
+=== 21:11:18 200k B1 load: 5.62 9.00 9.40 gpu: 667 MiB, 3 %
+=== 21:31:19 200k B1 exit 1 load mean 7.0 samples-with-ffmpeg 84 samples-with-browser 229 of 238
+skip B2: B1 failed
+SPEEDDONE

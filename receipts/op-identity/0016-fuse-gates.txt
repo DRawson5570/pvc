@@ -1,0 +1,90 @@
+# B5 receipt: patch 0016 (CUDA: fused gate kernels), GGML_CUDA_FUSE_GATES=1 (alone, and with FUSE_HC=1) vs unset, gdn_exact (shared-expert gate tail, GDN gates, q/k L2_NORM pair)
+# date: 2026-12-09T17:22:53-05:00  host: host  GPU: Tesla M40, 5.2, 580.196.07
+# CUDA: Cuda compilation tools, release 11.8, V11.8.89
+claim: outputs hash equal with the switches on and off
+
+## binaries and arms
+series: review-base 66cfbcd (tree 87b37dde8c699828458af1c2d1b510927a3c10bc) = the 18 release patches on upstream cc83d7b4
+build: cmake -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=52 -DCMAKE_CUDA_HOST_COMPILER=g++-11 -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release; make -j16 ggml (see build.log)
+  lib set full tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+  lib set no0009 tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee libggml-cuda sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+  lib set no0010 tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3 libggml-cuda sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+  lib set no0011 tree 5d8a45fb799bc7a2894c330b2d8346c8dbabdd2f libggml-cuda sha256 bfef8b4286fb3dd9627615aec92af24a389ac22d9d564170a37c7c7a79998345
+  lib set full-again tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 4b187ea34d9b7d41bdd16c1e7a3677b6c780f63a83a7bac770db8443ef00dbcd
+harness source sha256:
+  fb5f5fee8fd92ccde2e63e8d3cd3311591e55dadc2bad7885e7c1e48947be731  harness/gdn_exact.cpp
+
+arm off: env [none]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 ~/pvc-b5-20261209/bin/gdn_exact
+    nvprof run (REPS=1) vs plain run: SAME
+arm gates: env [GGML_CUDA_FUSE_GATES=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_FUSE_GATES=1 ~/pvc-b5-20261209/bin/gdn_exact
+    nvprof run (REPS=1) vs plain run: SAME
+arm hc: env [GGML_CUDA_FUSE_HC=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_FUSE_HC=1 ~/pvc-b5-20261209/bin/gdn_exact
+    nvprof run (REPS=1) vs plain run: SAME
+arm both: env [GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_FUSE_HC=1 GGML_CUDA_FUSE_GATES=1 ~/pvc-b5-20261209/bin/gdn_exact
+    nvprof run (REPS=1) vs plain run: SAME
+
+## kernels that ran (nvprof --print-gpu-trace, one REPS=1 run per arm; per case when segments = case lines)
+### arm off
+whole-run kernels (launches):
+      12  _Z11k_bin_bcastIXadL_ZN50_INTERNAL_19657083_11_binbcast_cu_330c6d2c_29747196op_addEffEEfffJPKfEEvPKT0_PKT1_PT2_jjj5uint3SB_SB_SB_SB_jjjjjjjjjjjDpT3_
+       8  _Z11k_bin_bcastIXadL_ZN50_INTERNAL_19657083_11_binbcast_cu_330c6d2c_29747196op_mulEffEEfffJPKfEEvPKT0_PKT1_PT2_jjj5uint3SB_SB_SB_SB_jjjjjjjjjjjDpT3_
+      12  l2_norm_f32<int=32>
+       6  mul_mat_vec_f<__nv_bfloat16, float, int=1, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<__nv_bfloat16, float, int=3, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<float, float, int=1, int=256, bool=0, bool=0>
+       2  mul_mat_vec_f<float, float, int=3, int=256, bool=0, bool=0>
+       4  unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_softplus(float)), float>
+      12  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_sigmoid(float)), float>
+       2  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_softplus(float)), float>
+segments: 6; case lines: 3
+### arm gates
+whole-run kernels (launches):
+       6  k_gdn_gates
+       6  k_shexp_tail
+       6  l2_norm_f32_pair<int=32>
+       6  mul_mat_vec_f<__nv_bfloat16, float, int=1, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<__nv_bfloat16, float, int=3, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<float, float, int=1, int=256, bool=0, bool=0>
+       2  mul_mat_vec_f<float, float, int=3, int=256, bool=0, bool=0>
+       4  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_sigmoid(float)), float>
+segments: 6; case lines: 3
+### arm hc
+whole-run kernels (launches):
+      12  _Z11k_bin_bcastIXadL_ZN50_INTERNAL_19657083_11_binbcast_cu_330c6d2c_29747196op_addEffEEfffJPKfEEvPKT0_PKT1_PT2_jjj5uint3SB_SB_SB_SB_jjjjjjjjjjjDpT3_
+       8  _Z11k_bin_bcastIXadL_ZN50_INTERNAL_19657083_11_binbcast_cu_330c6d2c_29747196op_mulEffEEfffJPKfEEvPKT0_PKT1_PT2_jjj5uint3SB_SB_SB_SB_jjjjjjjjjjjDpT3_
+      12  l2_norm_f32<int=32>
+       6  mul_mat_vec_f<__nv_bfloat16, float, int=1, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<__nv_bfloat16, float, int=3, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<float, float, int=1, int=256, bool=0, bool=0>
+       2  mul_mat_vec_f<float, float, int=3, int=256, bool=0, bool=0>
+       4  unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_softplus(float)), float>
+      12  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_sigmoid(float)), float>
+       2  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_softplus(float)), float>
+segments: 6; case lines: 3
+### arm both
+whole-run kernels (launches):
+       6  k_gdn_gates
+       6  k_shexp_tail
+       6  l2_norm_f32_pair<int=32>
+       6  mul_mat_vec_f<__nv_bfloat16, float, int=1, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<__nv_bfloat16, float, int=3, int=256, bool=0, bool=0>
+       4  mul_mat_vec_f<float, float, int=1, int=256, bool=0, bool=0>
+       2  mul_mat_vec_f<float, float, int=3, int=256, bool=0, bool=0>
+       4  unary_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_sigmoid(float)), float>
+segments: 6; case lines: 3
+
+## per-case output hashes
+  #  case (hash and timing fields removed)                                                                 off                gates              hc                 both               verdict
+  0  gdn/shexp split=0 T=1 nodes=19 hash=* rerun=ok nan=0                                                  513fdccfd8baca98   513fdccfd8baca98   513fdccfd8baca98   513fdccfd8baca98   SAME
+  1  gdn/shexp split=0 T=3 nodes=19 hash=* rerun=ok nan=0                                                  81bb3d7e33fbb933   81bb3d7e33fbb933   81bb3d7e33fbb933   81bb3d7e33fbb933   SAME
+  2  gdn/shexp split=1 T=1 nodes=18 hash=* rerun=ok nan=0                                                  b35ccbab63d30a31   b35ccbab63d30a31   b35ccbab63d30a31   b35ccbab63d30a31   SAME
+cases: 3; arms: 4; rerun/ref BAD flags: 0
+SAME

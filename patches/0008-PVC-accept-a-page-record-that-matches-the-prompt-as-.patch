@@ -1,0 +1,416 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:30:00 -0500
+Subject: [PATCH 08/18] PVC: accept a page record that matches the prompt as
+ text
+
+A generation record (.gen) holds the token ids as sampled. The client
+sends the turn back as text and the server tokenizes it again; the
+tokenizer does not always split the sampled characters the same way. The
+record check compared ids one by one, so one re-split spot anywhere in a
+long turn threw the record away and the whole tail was compiled again.
+
+pvc_text_compare() walks prompt and record together. At a differing id it
+accumulates the piece bytes of both sides until they are equal again (one
+re-split span). Control and other non-text tokens match only by id. If the
+texts differ, or the comparison is uncertain, the old path runs unchanged.
+If they are equal, the record's tokens replace the prompt's split in each
+span, so token i still equals page cell base + i, and nothing is
+recompiled. Requests with media, and spans inside the seed cover, keep the
+old path. One log line reports each text match.
+
+Where nothing is re-split, the record is matched by token ids exactly as
+before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/server/pvc-textmatch.h    | 180 ++++++++++++++++++++++++++++++++
+ tools/server/server-context.cpp | 134 ++++++++++++++++++++----
+ 2 files changed, 294 insertions(+), 20 deletions(-)
+ create mode 100644 tools/server/pvc-textmatch.h
+
+diff --git a/tools/server/pvc-textmatch.h b/tools/server/pvc-textmatch.h
+new file mode 100644
+index 0000000..57cd8f1
+--- /dev/null
++++ b/tools/server/pvc-textmatch.h
+@@ -0,0 +1,180 @@
++#pragma once
++
++// PVC text match. A page record (<page>.pvc.gen.tok, .last.tok, .tok) holds token ids: the
++// generation record holds them AS SAMPLED. The client sends the turn back as TEXT and the server tokenizes it
++// again, and the tokenizer does not always split the sampled characters the way the model did (in one observed
++// case the model sampled '=' + a three-letter token, and the tokenizer produced '=' plus the first letter + a
++// two-letter token, at one spot in a 50,877-token thinking block). An id-by-id comparison then reads "token mismatch" for a prompt
++// whose TEXT is the record's text, and the page is recompiled from the last compile sidecar (49,714 tokens).
++//
++// pvc_text_compare() compares what the two sequences SAY. Equal ids advance together. At an id that differs it
++// walks both sides, accumulating the pieces' bytes, until the two byte strings are equal again (a re-split
++// span), then goes back to comparing ids. Tokens that are not plain text (control, user-defined such as
++// <think> or <tool_call>, unknown, unused, end-of-generation, or ids outside the vocabulary such as a media
++// placeholder) are atoms: they match only by id, and a span never contains one. If one byte string stops being
++// a prefix of the other, the text differs. If the record ends inside a span, or a piece cannot be read, the
++// result is UNCERTAIN and the caller takes the id-mismatch path it always took.
++
++#include "llama.h"
++
++#include <string>
++#include <vector>
++
++struct pvc_text_span {
++    int p0, p1;   // prompt tokens [p0, p1)
++    int r0, r1;   // record tokens [r0, r1), the same bytes
++};
++
++enum pvc_text_match_kind {
++    PVC_TM_SAME_IDS,      // every record token equals the prompt token at the same place
++    PVC_TM_SAME_TEXT,     // equal in text; `spans` lists the places where the split differs
++    PVC_TM_DIFFERS,       // the text differs at prompt token diff_p / record token diff_r
++    PVC_TM_PROMPT_SHORT,  // the prompt (up to the limit) ends before the record's text does
++    PVC_TM_UNCERTAIN,     // not decided (why): the caller treats it as an id mismatch
++};
++
++struct pvc_text_match {
++    pvc_text_match_kind kind = PVC_TM_UNCERTAIN;
++    int first_id_mismatch_p = -1;   // prompt index of the first differing id, -1 if none (the old mismatch_at)
++    int first_id_mismatch_r = -1;   // record index of the same place
++    int diff_p = -1;                // DIFFERS: prompt token holding the first differing byte (or the atom)
++    int diff_r = -1;                // DIFFERS: record token holding it
++    int p_end  = -1;                // SAME_*: prompt index just past the record's text
++    std::vector<pvc_text_span> spans;
++    const char * why = nullptr;     // UNCERTAIN and DIFFERS: what was seen
++};
++
++static inline bool pvc_tm_is_text(const llama_vocab * vocab, llama_token t) {
++    if (t < 0 || t >= llama_vocab_n_tokens(vocab)) {
++        return false;
++    }
++    if (llama_vocab_is_eog(vocab, t) || llama_vocab_is_control(vocab, t)) {
++        return false;
++    }
++    const int a = (int) llama_vocab_get_attr(vocab, t);
++    if (a & (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED | LLAMA_TOKEN_ATTR_UNKNOWN |
++             LLAMA_TOKEN_ATTR_UNUSED)) {
++        return false;
++    }
++    return (a & (LLAMA_TOKEN_ATTR_NORMAL | LLAMA_TOKEN_ATTR_BYTE)) != 0;
++}
++
++// Appends the token's bytes to `out` and records the new length in `ends`. False if the piece cannot be read.
++static inline bool pvc_tm_piece(const llama_vocab * vocab, llama_token t, std::string & out, std::vector<size_t> & ends) {
++    char buf[128];
++    int32_t n = llama_token_to_piece(vocab, t, buf, (int32_t) sizeof(buf), 0, false);
++    if (n < 0) {
++        std::string big((size_t) -n, '\0');
++        const int32_t m = llama_token_to_piece(vocab, t, &big[0], (int32_t) big.size(), 0, false);
++        if (m != -n) {
++            return false;
++        }
++        out += big;
++    } else {
++        out.append(buf, (size_t) n);
++    }
++    ends.push_back(out.size());
++    return true;
++}
++
++// The token (index into the span's own list, offset by first) whose bytes hold byte k.
++static inline int pvc_tm_token_at(const std::vector<size_t> & ends, size_t k, int first) {
++    for (size_t x = 0; x < ends.size(); x++) {
++        if (k < ends[x]) {
++            return first + (int) x;
++        }
++    }
++    return first + (int) ends.size() - 1;
++}
++
++// Compare record[0, L) with prompt[p_begin, ...), never reading prompt[p_limit] or beyond.
++static inline pvc_text_match pvc_text_compare(const llama_vocab * vocab,
++                                              const llama_token * prompt, int p_begin, int p_limit,
++                                              const llama_token * record, int L) {
++    pvc_text_match m;
++    int i = p_begin;
++    int j = 0;
++    std::string a, b;
++    std::vector<size_t> a_ends, b_ends;
++    auto differs = [&](int dp, int dr, const char * why) {
++        m.kind = PVC_TM_DIFFERS; m.diff_p = dp; m.diff_r = dr; m.why = why;
++        return m;
++    };
++    while (j < L) {
++        if (i >= p_limit) {
++            m.kind = PVC_TM_PROMPT_SHORT;
++            return m;
++        }
++        if (prompt[i] == record[j]) {
++            i++; j++;
++            continue;
++        }
++        if (m.first_id_mismatch_p < 0) {
++            m.first_id_mismatch_p = i;
++            m.first_id_mismatch_r = j;
++        }
++        const int i0 = i, j0 = j;
++        if (!pvc_tm_is_text(vocab, prompt[i]) || !pvc_tm_is_text(vocab, record[j])) {
++            return differs(i, j, "a non-text token differs");
++        }
++        a.clear(); b.clear(); a_ends.clear(); b_ends.clear();
++        if (!pvc_tm_piece(vocab, prompt[i++], a, a_ends) || !pvc_tm_piece(vocab, record[j++], b, b_ends)) {
++            m.kind = PVC_TM_UNCERTAIN; m.why = "a token piece could not be read";
++            return m;
++        }
++        while (a != b) {
++            const bool a_short = a.size() < b.size();
++            const std::string & s = a_short ? a : b;   // the shorter (or equal-length) side
++            const std::string & l = a_short ? b : a;
++            if (l.compare(0, s.size(), s) != 0) {
++                size_t k = 0;
++                while (k < s.size() && s[k] == l[k]) {
++                    k++;
++                }
++                return differs(pvc_tm_token_at(a_ends, k, i0), pvc_tm_token_at(b_ends, k, j0), "the bytes differ");
++            }
++            if (a_short) {
++                if (i >= p_limit) {
++                    m.kind = PVC_TM_PROMPT_SHORT;
++                    return m;
++                }
++                if (!pvc_tm_is_text(vocab, prompt[i])) {
++                    return differs(i, j - 1, "a non-text token inside a re-split span (prompt side)");
++                }
++                if (!pvc_tm_piece(vocab, prompt[i++], a, a_ends)) {
++                    m.kind = PVC_TM_UNCERTAIN; m.why = "a token piece could not be read";
++                    return m;
++                }
++            } else {
++                if (j >= L) {
++                    m.kind = PVC_TM_UNCERTAIN; m.why = "the record ends inside a re-split span";
++                    return m;
++                }
++                if (!pvc_tm_is_text(vocab, record[j])) {
++                    return differs(i - 1, j, "a non-text token inside a re-split span (record side)");
++                }
++                if (!pvc_tm_piece(vocab, record[j++], b, b_ends)) {
++                    m.kind = PVC_TM_UNCERTAIN; m.why = "a token piece could not be read";
++                    return m;
++                }
++            }
++        }
++        m.spans.push_back({ i0, i, j0, j });
++    }
++    m.p_end = i;
++    m.kind  = m.spans.empty() ? PVC_TM_SAME_IDS : PVC_TM_SAME_TEXT;
++    return m;
++}
++
++// The prompt with the record's tokens in place of prompt[p_begin, m.p_end): prompt token p_begin + k is then
++// record token k for every k, and everything after keeps its order. Only for a SAME_TEXT result.
++static inline std::vector<llama_token> pvc_text_substitute(const std::vector<llama_token> & prompt, int p_begin,
++                                                           const llama_token * record, int L,
++                                                           const pvc_text_match & m) {
++    std::vector<llama_token> out;
++    out.reserve(prompt.size() - (size_t) (m.p_end - p_begin) + (size_t) L);
++    out.insert(out.end(), prompt.begin(), prompt.begin() + p_begin);
++    out.insert(out.end(), record, record + L);
++    out.insert(out.end(), prompt.begin() + m.p_end, prompt.end());
++    return out;
++}
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 84349d8..a7b7cf3 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -6,8 +6,9 @@
+ #include "server-queue.h"
+ #include "server-schema.h"
+ #include "server-stream.h"
++#include "pvc-textmatch.h"   // page records compared by text, not only by id
+ 
+-#include <sys/stat.h>   // #32: PVC page residency stamp
++#include <sys/stat.h>   // PVC page residency stamp
+ #include "build-info.h"
+ #include "common.h"
+ #include "fit.h"
+@@ -314,7 +315,10 @@ struct server_slot {
+ 
+     // TODO: move members that belong to the task (such as `generated_text`, `has_new_line`) to task_results_state
+     //       see https://github.com/ggml-org/llama.cpp/pull/18283#issuecomment-3710175837
+-    std::unique_ptr<const server_task> task;
++    // Not const: when a page record equals the prompt in TEXT but the tokenizer split a span
++    // differently from the sampled tokens, the PVC compile path puts the record's tokens into task->tokens, so
++    // that prompt token i and page cell base + i stay one to one for the rest of the turn (pvc-textmatch.h).
++    std::unique_ptr<server_task> task;
+     std::unique_ptr<const server_task> task_prev; // used for debugging
+ 
+     // used to determine the slot that has been used the longest
+@@ -1348,7 +1352,7 @@ struct server_slot {
+             {"is_processing", is_processing()},
+         };
+ 
+-        const auto & ptask = task ? task : task_prev;
++        const server_task * ptask = task ? task.get() : task_prev.get();   // task is not const
+ 
+         if (ptask) {
+             res["id_task"] = ptask->id;
+@@ -2708,7 +2712,7 @@ private:
+         // the per-request limit takes priority over the global one
+         slot.n_predict_max = task.params.n_predict != -1 ? task.params.n_predict : params_base.n_predict;
+ 
+-        slot.task = std::make_unique<const server_task>(std::move(task));
++        slot.task = std::make_unique<server_task>(std::move(task));
+ 
+         // PVC: copy session file path from task params to slot.
+         // On new prompt cycles pvc_loaded is reset to force reload.
+@@ -4963,16 +4967,22 @@ private:
+ 
+                                     // Keep user message + assistant markers in ring buffer.
+                                     // System prompt (bulk of tokens) goes to PVC via chunks.
+-                                    int keep_last = std::min(chunk_limit, total_tokens);
+-                                    const char *pvc_kl = getenv("LLAMA_PVC_KEEP_LAST");
+-                                    if (pvc_kl) {
+-                                        int requested_kl = atoi(pvc_kl);
+-                                        if (requested_kl > 0) {
+-                                            keep_last = std::min(requested_kl, total_tokens);
+-                                        } else if (requested_kl == 0) {
+-                                            keep_last = 0;
++                                    // A function of the prompt length, because a
++                                    // page record matched by text below can change that length (pvc-textmatch.h).
++                                    auto pvc_keep_last_for = [&](int n_total) {
++                                        int kl = std::min(chunk_limit, n_total);
++                                        const char *pvc_kl = getenv("LLAMA_PVC_KEEP_LAST");
++                                        if (pvc_kl) {
++                                            int requested_kl = atoi(pvc_kl);
++                                            if (requested_kl > 0) {
++                                                kl = std::min(requested_kl, n_total);
++                                            } else if (requested_kl == 0) {
++                                                kl = 0;
++                                            }
+                                         }
+-                                    }
++                                        return kl;
++                                    };
++                                    int keep_last = pvc_keep_last_for(total_tokens);
+                                     int compile_tokens = total_tokens - keep_last;
+ 
+                                     // Where compilation starts in `input`. Cells [0, compile_start)
+@@ -5094,23 +5104,75 @@ private:
+                                                 const int cells_conv = have_cells - B;
+                                                 const char * why = nullptr;
+                                                 int mismatch_at = -1;
++                                                // The record is compared with the prompt by TEXT (pvc-textmatch.h).
++                                                // Equal ids advance together; where the ids differ, the bytes decide.
++                                                // A generation record holds the tokens as SAMPLED, the prompt holds
++                                                // the tokenizer's split of the same text, and one re-split span (e.g.
++                                                // '=' + 'abc' sampled, '=a' + 'bc' re-tokenized) would otherwise throw
++                                                // away a record of any length. Equal in text: the record is used and
++                                                // its tokens replace the prompt's (below). Text differs: a plain
++                                                // "token mismatch". Undecided: treated as a mismatch, and the log says why.
++                                                // The prompt is read only up to total_tokens - 1 (>= 1 token stays for
++                                                // the ring, the rule the length test below states in tokens).
++                                                pvc_text_match tm;
++                                                bool tm_done = false;
++                                                auto run_tm = [&]() -> const pvc_text_match & {
++                                                    if (!tm_done) {
++                                                        tm = pvc_text_compare(vocab, input.data(), S, total_tokens - 1,
++                                                                              side_toks.data(), L);
++                                                        tm_done = true;
++                                                    }
++                                                    return tm;
++                                                };
++                                                std::string why_text;
++                                                bool text_subst = false;
+                                                 if (L <= 0) {
+                                                     why = "sidecar has no tokens";
+-                                                } else if (S + L > total_tokens - 1) {
+-                                                    // needs >= 1 token left for the ring
++                                                } else if (S + L > total_tokens - 1 &&
++                                                           (S >= total_tokens - 1 || S < 0 || run_tm().kind != PVC_TM_SAME_TEXT)) {
++                                                    // needs >= 1 token left for the ring. A record that matches by text
++                                                    // can be longer in TOKENS than the prompt's split of that text, so
++                                                    // this length test only refuses when no text match fits either.
+                                                     why = "sidecar longer than this prompt";
+                                                 } else if (L > cells_conv) {
+                                                     why = "sidecar longer than the page";
+                                                 } else if (side_ssm.empty()) {
+                                                     why = "sidecar carries no SSM";
++                                                } else if (S < 0) {
++                                                    why = "sidecar skip is negative";
+                                                 } else {
+-                                                    for (int i = 0; i < L; i++) {
+-                                                        if (input[S + i] != side_toks[i]) {
+-                                                            mismatch_at = S + i;
+-                                                            why = "token mismatch";
+-                                                            break;
++                                                    const pvc_text_match & r = run_tm();
++                                                    if (r.kind == PVC_TM_SAME_TEXT) {
++                                                        if (slot.task->tokens.has_mtmd) {
++                                                            why_text = "token mismatch (equal in text, but the prompt carries media: not substituted)";
++                                                        } else if (r.spans.front().p0 < slot.pvc_cover) {
++                                                            why_text = "token mismatch (equal in text, but a re-split span lies inside the seed cover: not substituted)";
++                                                        } else {
++                                                            text_subst = true;
++                                                        }
++                                                        if (!text_subst) {
++                                                            mismatch_at = r.first_id_mismatch_p;
++                                                            why = why_text.c_str();
+                                                         }
++                                                    } else if (r.kind == PVC_TM_DIFFERS) {
++                                                        mismatch_at = r.first_id_mismatch_p;
++                                                        why = "token mismatch";
++                                                        if (!r.spans.empty()) {
++                                                            SLT_INF(slot, "PVC text compare: %zu re-split span(s) matched in text before the "
++                                                                    "text differs at prompt token %d (record index %d, %s)\n",
++                                                                    r.spans.size(), r.diff_p, r.diff_r, r.why);
++                                                        }
++                                                    } else if (r.kind == PVC_TM_UNCERTAIN) {
++                                                        mismatch_at = r.first_id_mismatch_p;
++                                                        why_text = std::string("token mismatch (text compare undecided: ") + r.why + ")";
++                                                        why = why_text.c_str();
++                                                    } else if (r.kind == PVC_TM_PROMPT_SHORT) {
++                                                        // only reachable with S + L <= total_tokens - 1, i.e. the record
++                                                        // holds FEWER tokens for text the prompt does not finish
++                                                        mismatch_at = r.first_id_mismatch_p;
++                                                        why = "token mismatch (the record's text runs past the prompt)";
+                                                     }
++                                                    // PVC_TM_SAME_IDS: an exact token match
+                                                 }
+                                                 if (why) {
+                                                     if (is_gen) {
+@@ -5136,6 +5198,38 @@ private:
+                                                     }
+                                                     continue;
+                                                 }
++                                                if (text_subst) {
++                                                    // The record equals the prompt in text. Its tokens are what the page's
++                                                    // cells were decoded from, so they replace the prompt's split of the
++                                                    // same text: prompt token S + k == record token k, and cell B + k is
++                                                    // prompt token S + k, for every later index of this turn - the compile
++                                                    // below, the keep_last ring, the compile sidecar written at the end,
++                                                    // and release()'s .last/.gen writers, which all read task->tokens. The
++                                                    // move-assignment keeps `input` and `input_tokens` (references to the
++                                                    // task's token list) valid, holding the substituted list.
++                                                    const int n_before = total_tokens;
++                                                    const int p_end    = tm.p_end;
++                                                    int n_prompt_span = 0, n_record_span = 0;
++                                                    for (const auto & sp : tm.spans) {
++                                                        n_prompt_span += sp.p1 - sp.p0;
++                                                        n_record_span += sp.r1 - sp.r0;
++                                                    }
++                                                    std::vector<llama_token> subst =
++                                                        pvc_text_substitute(input, S, side_toks.data(), L, tm);
++                                                    slot.task->tokens = server_tokens(subst, false);
++                                                    total_tokens   = slot.task->n_tokens();
++                                                    keep_last      = pvc_keep_last_for(total_tokens);
++                                                    compile_tokens = total_tokens - keep_last;
++                                                    SLT_INF(slot, "PVC %s matched by text: %zu re-split span(s), %d prompt tokens -> %d "
++                                                            "record tokens; prompt %d -> %d tokens; first span at prompt token %d "
++                                                            "(record index %d, %d -> %d tokens); record [0, %d) = prompt [%d, %d) -> [%d, %d)\n",
++                                                            is_gen ? "gen manifest" : is_last ? "last-turn manifest" : "compile sidecar",
++                                                            tm.spans.size(), n_prompt_span, n_record_span, n_before, total_tokens,
++                                                            tm.spans.front().p0, tm.spans.front().r0,
++                                                            tm.spans.front().p1 - tm.spans.front().p0,
++                                                            tm.spans.front().r1 - tm.spans.front().r0,
++                                                            L, S, p_end, S, S + L);
++                                                }
+                                                 // reuse keeps cells [0, B + L); compilation resumes
+                                                 // at prompt token S + L. If the remaining suffix is
+                                                 // shorter than keep_last, the ring takes exactly the

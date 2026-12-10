@@ -1,0 +1,15 @@
+r2-up-npauto.json vs r2-rel-npauto.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1}
+r2-up-np1.json vs r2-rel-np1.json: IDENTICAL
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 0, "kv_unified = 'false'": 1, 'n_slots = ': 1} | {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 0, "kv_unified = 'false'": 1, 'n_slots = ': 1}
+r2-up-npauto.json vs r2-rel-fileonly.json: 3 DIFFS
+   .after_restore: {'text': '1. The moon is the only natural satellite in our solar system.\n2. The moon is approximately 384,400 kilometers (238,855 miles) in', 'prompt_n': 1, 'cache_n': 30, 'predicted_n': 40, 'top': [[['1', -0.4785], ['The', -1.2835]], [['.', -0.0156], [')', -4.177]], [[' The', -0.0279], [' Moon', -4.778]], [[' moon', -0.6861], [' Moon', -0.7741]], [[' is', -0.4153], [' has', -1.7996]], [[' the', -1.2968], [' approximately', -1.8232]], [[' only', -0.8941], [' second', -1.7628]], [[' natural', -0.3552], [' satellite', -2.7572]]]} != None
+   .slot_restore: 200 != None
+   .slot_save: 200 != None
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1} | {'selected slot by LCP similarity': 20, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1}
+r2-up-npauto.json vs r2-rel-emptydir.json: 3 DIFFS
+   .after_restore: {'text': '1. The moon is the only natural satellite in our solar system.\n2. The moon is approximately 384,400 kilometers (238,855 miles) in', 'prompt_n': 1, 'cache_n': 30, 'predicted_n': 40, 'top': [[['1', -0.4785], ['The', -1.2835]], [['.', -0.0156], [')', -4.177]], [[' The', -0.0279], [' Moon', -4.778]], [[' moon', -0.6861], [' Moon', -0.7741]], [[' is', -0.4153], [' has', -1.7996]], [[' the', -1.2968], [' approximately', -1.8232]], [[' only', -0.8941], [' second', -1.7628]], [[' natural', -0.3552], [' satellite', -2.7572]]]} != None
+   .slot_restore: 200 != None
+   .slot_save: 200 != None
+   logs: {'selected slot by LCP similarity': 21, 'selected slot by LRU': 3, 'PVC': 0, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1} | {'selected slot by LCP similarity': 20, 'selected slot by LRU': 3, 'PVC': 2, "kv_unified = 'true'": 1, "kv_unified = 'false'": 0, 'n_slots = ': 1}
+ls: cannot access '/tmp/pvc-off-check.pvc': No such file or directory

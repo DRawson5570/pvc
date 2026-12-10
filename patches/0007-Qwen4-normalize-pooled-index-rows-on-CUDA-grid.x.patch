@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 09:47:01 -0500
+Subject: [PATCH 07/18] Qwen4: normalize pooled index rows on CUDA grid.x
+
+build_qsa_top_k normalized the pooled indexer keys as a 3-D tensor
+[idx_dim, 1, n_blocks]. The CUDA RMS norm puts the third dimension on
+grid.y, which is limited to 65535 blocks, so a long page (more than
+65535 pooled blocks, about 262k cells) failed. Normalize the rows as a
+2-D tensor (rows on grid.x) and reshape to 3-D for RoPE afterwards. The
+arithmetic per row is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/models/qwen4exp.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 40ddee1..d86c741 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -701,9 +701,11 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_top_k(
+     pooled = ggml_scale(ctx0, pooled, 1.0f/(float) r);
+     cb(pooled, "indexer_k_pooled", il);
+ 
+-    // rope wants [n_dims, n_head, n_tokens]: lay every stream's blocks flat, split after.
+-    pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_gather*n_stream);
++    // Normalize independent rows on CUDA grid.x. A large PVC page can exceed grid.y's 65535 blocks.
++    pooled = ggml_reshape_2d(ctx0, pooled, idx_dim, n_gather*n_stream);
+     pooled = build_norm(pooled, model.layers[il].index_k_norm, nullptr, LLM_NORM_RMS, il);
++    // RoPE indexes positions along the token axis.
++    pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_gather*n_stream);
+     pooled = ggml_rope_multi(ctx0, pooled, inp->blk_pos, nullptr,
+             n_rot, sections, rope_type, n_ctx_orig, freq_base, freq_scale,
+             ext_factor, attn_factor, beta_fast, beta_slow);

@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:58:19 -0500
+Subject: [PATCH 06/18] Qwen4: load the qwen4 tokenizer and fused trunk
+ projections
+
+Current Qwen4-35B-A3B GGUFs name their pre-tokenizer "qwen4" (the qwen35
+regex, merges ignored) and store some projections fused row-wise:
+hc_*_down_inject, attn_qkv_gate and ssm_beta_alpha. Map the tokenizer, and
+give each original projection its own tensor descriptor over the same
+mmap range (no copy, quantization unchanged).
+
+The optional next-token-prediction layers are dropped at load time; asking
+for MTP with such a file is refused with an error instead of a wrong
+graph.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/llama-vocab.cpp     |  3 +-
+ src/models/qwen4exp.cpp | 69 +++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 71 insertions(+), 1 deletion(-)
+
+diff --git a/src/llama-vocab.cpp b/src/llama-vocab.cpp
+index ff926ce..a73e846 100644
+--- a/src/llama-vocab.cpp
++++ b/src/llama-vocab.cpp
+@@ -2233,7 +2233,8 @@ void llama_vocab::impl::load(llama_model_loader & ml, const LLM_KV & kv) {
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN2;
+                 clean_spaces = false;
+             } else if (
+-                    tokenizer_pre == "qwen35") {
++                    tokenizer_pre == "qwen35" || tokenizer_pre == "qwen4") {
++                ignore_merges = tokenizer_pre == "qwen4";
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN35;
+                 clean_spaces = false;
+             } else if (
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 2df465d..40ddee1 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -7,6 +7,10 @@
+ #include <cinttypes>
+ 
+ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
++    ml.get_key(LLM_KV_NEXTN_PREDICT_LAYERS, hparams.n_layer_nextn, false);
++    if (hparams.n_layer_nextn >= hparams.n_layer_all) {
++        throw std::runtime_error("invalid Qwen4 trunk layer count");
++    }
+     ml.get_key(LLM_KV_EXPERT_FEED_FORWARD_LENGTH,        hparams.n_ff_exp, false);
+     ml.get_key(LLM_KV_EXPERT_SHARED_FEED_FORWARD_LENGTH, hparams.n_ff_shexp, false);
+     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS,       hparams.f_norm_rms_eps);
+@@ -112,6 +116,71 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+     const int64_t hc_dim = hc * n_embd;
+     const int64_t hc_lr  = hparams.hc_low_rank;
+ 
++    // The base decoder never evaluates the optional speculative head.
++    if (n_layer_nextn > 0) {
++        if (ml.load_mtp) {
++            throw std::runtime_error("Qwen4 speculative MTP is unsupported in this PVC build");
++        }
++        for (int il = n_layer; il < n_layer_all; ++il) {
++            const std::string prefix = "blk." + std::to_string(il) + ".";
++            for (auto it = ml.weights_map.begin(); it != ml.weights_map.end();) {
++                if (it->first.compare(0, prefix.size(), prefix) == 0) {
++                    it = ml.weights_map.erase(it);
++                } else {
++                    ++it;
++                }
++            }
++        }
++    }
++
++    // Fused projections are stored consecutively by row, with unchanged quantization.
++    // Give each original projection its own metadata and file range in the same mmap.
++    ggml_context_ptr aliases;
++    auto split_weight = [&](int il, const char * combined, const char * first, int64_t first_rows,
++                            const char * second, int64_t second_rows) {
++        const std::string prefix = "blk." + std::to_string(il) + ".";
++        auto it = ml.weights_map.find(prefix + combined + ".weight");
++        if (it == ml.weights_map.end()) {
++            return;
++        }
++        const auto fused = it->second;
++        const auto * t = fused.tensor;
++        if (ggml_n_dims(t) != 2 || t->ne[1] != first_rows + second_rows || first_rows <= 0 || second_rows <= 0) {
++            throw std::runtime_error("invalid fused projection shape: " + it->first);
++        }
++        if (!aliases) {
++            aliases.reset(ggml_init({size_t(n_layer) * 8 * ggml_tensor_overhead(), nullptr, true}));
++            if (!aliases) {
++                throw std::runtime_error("failed to allocate Qwen4 projection descriptors");
++            }
++        }
++        auto add = [&](const char * part, int64_t rows, int64_t row_offset) {
++            auto weight = fused;
++            weight.tensor = ggml_new_tensor_2d(aliases.get(), t->type, t->ne[0], rows);
++            const std::string name = prefix + part + ".weight";
++            ggml_set_name(weight.tensor, name.c_str());
++            weight.offs += row_offset * t->nb[1];
++            if (!ml.weights_map.emplace(name, weight).second) {
++                throw std::runtime_error("duplicate Qwen4 projection: " + name);
++            }
++        };
++        add(first, first_rows, 0);
++        add(second, second_rows, first_rows);
++        ml.weights_map.erase(it);
++    };
++    for (int il = 0; il < n_layer; ++il) {
++        split_weight(il, "hc_attn_down_inject", "hc_attn_down", hc_lr, "hc_attn_inject", hc);
++        split_weight(il, "hc_ffn_down_inject", "hc_ffn_down", hc_lr, "hc_ffn_inject", hc);
++        const int64_t key_dim = int64_t(hparams.ssm_d_state) * hparams.ssm_n_group;
++        const int64_t value_dim = int64_t(hparams.ssm_d_state) * hparams.ssm_dt_rank;
++        split_weight(il, "attn_qkv_gate", "attn_qkv", 2*key_dim + value_dim, "attn_gate", value_dim);
++        split_weight(il, "ssm_beta_alpha", "ssm_beta", hparams.ssm_dt_rank, "ssm_alpha", hparams.ssm_dt_rank);
++    }
++    if (aliases) {
++        ml.contexts.emplace_back(std::move(aliases));
++    }
++    ml.n_tensors = ml.weights_map.size();
++
+     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
+ 
+     // there is no output_norm: the final hyper-connection mixer carries it

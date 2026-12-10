@@ -1,0 +1,51 @@
+
+### 2026-12-09T20:35:34-05:00 start (README command)
+server run1 healthy pid 2059304
+
+### 2026-12-09T20:35:42-05:00 python3 tools/session_example.py remember
+ferry-6e383284b6ba47529fa977aebc30430a
+Your booking reference LILAC-20820 is confirmed for your winter ferry trip.
+rc=0
+
+### 2026-12-09T20:35:47-05:00 stop (SIGINT) and start again
+total 130756
+-rw------- 1 user user 67725620 Dec  9 20:35 ferry-6e383284b6ba47529fa977aebc30430a.pvc
+-rw------- 1 user user 66158748 Dec  9 20:35 ferry-6e383284b6ba47529fa977aebc30430a.pvc.last.tok
+server run2 healthy pid 2061527
+
+### 2026-12-09T20:35:56-05:00 python3 tools/session_example.py recall
+ferry-6e383284b6ba47529fa977aebc30430a
+LILAC-20820
+rc=0
+
+### 2026-12-09T20:35:57-05:00 check_session_paths
+PASS  session_id '../escape' refused  HTTP 400
+PASS  session_id '.hidden' refused  HTTP 400
+PASS  session_id 'a/b' refused  HTTP 400
+PASS  session_id 'xxxxxxxxxxxxxxxxxxxx' refused  HTTP 400
+PASS  /pvc/save {'path': '/tmp/pvc-path-check.pvc'} refused  HTTP 400
+PASS  /pvc/save {'name': '../escape'} refused  HTTP 400
+PASS  /pvc/save {'name': ''} refused  HTTP 400
+PASS  /pvc/load with a path refused  HTTP 400
+PASS  session_id 'paths-check-1796866557' accepted  HTTP 200
+PASS  its page is inside the store  paths-check-1796866557.pvc
+PASS  /pvc/save by name  HTTP 200 {'n_cells': 29}
+PASS  /pvc/load by name  HTTP 200 {'loaded': 29}
+PASS  no other new files outside the expected names  paths-check-1796866557-copy.pvc, paths-check-1796866557.pvc, paths-check-1796866557.pvc.last.tok
+ALL PASS
+rc=0
+total 326756
+-rw------- 1 user user 68601140 Dec  9 20:35 ferry-6e383284b6ba47529fa977aebc30430a.pvc
+-rw------- 1 user user 66158944 Dec  9 20:35 ferry-6e383284b6ba47529fa977aebc30430a.pvc.last.tok
+-rw------- 1 user user 66827060 Dec  9 20:36 paths-check-1796866557-copy.pvc
+-rw------- 1 user user 66827060 Dec  9 20:35 paths-check-1796866557.pvc
+-rw------- 1 user user 66158660 Dec  9 20:35 paths-check-1796866557.pvc.last.tok
+
+### 2026-12-09T20:36:02-05:00 PVC lines, run 2
+0.08.176.202 I slot   operator(): id  0 | task 0 | PVC loaded: 68 cells from /data/pvc-release-b4-20261209/ex-final/pvc-store/ferry-6e383284b6ba47529fa977aebc30430a.pvc
+0.08.200.707 I slot   operator(): id  0 | task 0 | PVC continue: page holds 32 of 97 prompt tokens, 65 left to decode
+0.08.214.297 I slot   operator(): id  0 | task 0 | PVC recurrent tail cell after restore: 0
+0.09.007.615 I slot   operator(): id  0 | task 0 | PVC continued: 32 cells reused (0 preamble + 32 conversation), 65 suffix tokens decoded (saved re-encoding 32 of 97 prompt tokens)
+0.09.946.716 I slot      release: id  0 | task 0 | PVC saved: 106 cells to /data/pvc-release-b4-20261209/ex-final/pvc-store/ferry-6e383284b6ba47529fa977aebc30430a.pvc (save 0.21s, manifest 0.17s)
+0.10.966.018 I slot      release: id  0 | task 15 | PVC saved: 29 cells to /data/pvc-release-b4-20261209/ex-final/pvc-store/paths-check-1796866557.pvc (save 0.20s, manifest 0.01s)
+EXAMPLE DONE

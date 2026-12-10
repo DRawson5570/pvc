@@ -1,0 +1,24 @@
+0.00.008.871 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.009.078 W srv  llama_server: -----------------
+0.00.009.081 W srv  llama_server: CORS is set to allow all origins ('*') and no API key is set
+0.00.009.081 W srv  llama_server: this can be a security risk (cross-origin attacks)
+0.00.009.081 W srv  llama_server: more info: https://github.com/ggml-org/llama.cpp/pull/25655
+0.00.009.081 W srv  llama_server: -----------------
+0.00.010.434 I srv    load_model: loading model '~/pvc-release-build-20261209/model/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.01.445.554 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.02.345.065 I cmn          init: llama threadpool init, n_threads = 20
+0.02.619.124 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.628.754 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.02.628.814 I srv  llama_server: model loaded
+0.02.628.820 I srv  llama_server: listening on http://127.0.0.1:8080
+0.02.628.820 W srv  llama_server: NOTICE: server default port will be changed to :9931 in a future release
+0.02.628.821 W srv  llama_server:         ref: https://github.com/ggml-org/llama.cpp/pull/26508
+0.04.112.060 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.04.112.152 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.07.167.527 I slot print_timing: id  0 | task 0 | prompt eval time =    1722.32 ms /    48 tokens (   35.88 ms per token,    27.87 tokens per second)
+0.07.167.534 I slot print_timing: id  0 | task 0 |        eval time =    1332.96 ms /    21 tokens (   66.65 ms per token,    15.00 tokens per second)
+0.07.167.535 I slot print_timing: id  0 | task 0 |       total time =    3055.28 ms /    69 tokens
+0.07.167.541 I slot print_timing: id  0 | task 0 |    graphs reused =         20
+0.07.167.616 I slot      release: id  0 | task 0 | stop processing: n_tokens = 68, truncated = 0
+0.07.505.881 I slot      release: id  0 | task 0 | PVC saved: 68 cells to ~/pvc-stranger-pass-20261209b/pvc-store/ferry-9028bbc589a04623af50fb4be6260585.pvc (save 0.12s, manifest 0.04s)
+0.08.192.281 I srv    operator(): operator(): cleaning up before exit...

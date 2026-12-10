@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 09:28:00 -0500
+Subject: [PATCH 13/18] CUDA: small-K multi-row quantized mat-vec
+
+GGML_CUDA_MMVQ_SMALLK_ITERS=N sends quantized mat-vec rows that need at
+most N K-loop trips to the existing small_k kernel (several rows per
+block). Every row's dot product is accumulated and reduced exactly as
+before, so results are bit-identical. Unset, the upstream rule applies.
+
+Checked on 13 Q8_0 shapes including MUL_MAT_ID 8-of-256 experts, N=2/4/8:
+output hashes equal. On a Tesla M40 with N=2 (2048-wide rows):
+attn_qkv_gate -17%, attn_q -18%, output head -21%, expert gate/up -14%.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cuda/mmvq.cu | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index 9705348..256c456 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -963,6 +963,18 @@ static void mul_mat_vec_q_switch_ncols_dst(
+                 (is_nvidia_pascal_older && std::find(slow_pascal.begin(), slow_pascal.end(), type) != slow_pascal.end()) ||
+                 GGML_CUDA_CC_IS_RDNA(cc)) {
+             use = false;
++        } else if (!use && nwarps > 1 && c_ncols_dst == 1 && nrows_x % nwarps == 0) {
++            // Rows whose K loop is only a few trips long also spend their time on block overhead (one row per block, a
++            // shared-memory reduction and a sync per row). The small_k kernel gives each block nwarps rows; every row's
++            // dot product is accumulated and reduced exactly as before, so results are bit-identical.
++            // GGML_CUDA_MMVQ_SMALLK_ITERS=N extends it to rows that need at most N trips (0 or unset: upstream rule).
++            static const int max_iters = [] {
++                const char * s = getenv("GGML_CUDA_MMVQ_SMALLK_ITERS");
++                return s ? atoi(s) : 0;
++            }();
++            if (max_iters > 0 && blocks_per_row_x <= max_iters * nwarps * blocks_per_iter_1warp) {
++                use = true;
++            }
+         }
+ 
+         return use;

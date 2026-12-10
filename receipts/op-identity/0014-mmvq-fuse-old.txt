@@ -1,0 +1,167 @@
+# B5 receipt: patch 0014 (CUDA: fused gate/up mat-vec on pre-Pascal GPUs), GGML_CUDA_MMVQ_FUSE_OLD=1 vs unset (alone and with SMALLK_ITERS=2)
+# date: 2026-12-09T17:22:14-05:00  host: host  GPU: Tesla M40, 5.2, 580.196.07
+# CUDA: Cuda compilation tools, release 11.8, V11.8.89
+claim: bit-identical (20 Q8_0 shapes including MUL_MAT_ID)
+
+## binaries and arms
+series: review-base 66cfbcd (tree 87b37dde8c699828458af1c2d1b510927a3c10bc) = the 18 release patches on upstream cc83d7b4
+build: cmake -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=52 -DCMAKE_CUDA_HOST_COMPILER=g++-11 -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release; make -j16 ggml (see build.log)
+  lib set full tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+  lib set no0009 tree c388dcaceb2a9cc7a3f124ccd6ec952050a52cee libggml-cuda sha256 0155c49a0bdf7374a583a2fd8d8484bee021e3103d6af3449e5b21d7a76f067e
+  lib set no0010 tree c823752c4be2a856c6e1cd5edca38d1e67c81cd3 libggml-cuda sha256 92c908dff66db5e54c9d1493697a0dca6950ee16f4390a75cc975f921c8747fb
+  lib set no0011 tree 5d8a45fb799bc7a2894c330b2d8346c8dbabdd2f libggml-cuda sha256 bfef8b4286fb3dd9627615aec92af24a389ac22d9d564170a37c7c7a79998345
+  lib set full-again tree 87b37dde8c699828458af1c2d1b510927a3c10bc libggml-cuda sha256 4b187ea34d9b7d41bdd16c1e7a3677b6c780f63a83a7bac770db8443ef00dbcd
+harness source sha256:
+  a94643317e75ed666631e1bcc9b41df7f05da826be089f3fc1805eb5718f8873  harness/mmvq_exact2.cpp
+
+arm off: env [none]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 ~/pvc-b5-20261209/bin/mmvq_exact2
+    nvprof run (REPS=1) vs plain run: SAME
+arm fuse: env [GGML_CUDA_MMVQ_FUSE_OLD=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_MMVQ_FUSE_OLD=1 ~/pvc-b5-20261209/bin/mmvq_exact2
+    nvprof run (REPS=1) vs plain run: SAME
+arm k2: env [GGML_CUDA_MMVQ_SMALLK_ITERS=2]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_MMVQ_SMALLK_ITERS=2 ~/pvc-b5-20261209/bin/mmvq_exact2
+    nvprof run (REPS=1) vs plain run: SAME
+arm k2fuse: env [GGML_CUDA_MMVQ_SMALLK_ITERS=2 GGML_CUDA_MMVQ_FUSE_OLD=1]  lib set: full (source tree 87b37dde8c699828458af1c2d1b510927a3c10bc)  exit 0
+    loaded: ~/pvc-b5-20261209/libs/full/libggml-cuda.so.0  sha256 62c39d60c7c639dfd5d0a6b07597d290f491f344d422688f3b12b7199e3b93e6
+    command: LD_LIBRARY_PATH=~/pvc-b5-20261209/libs/full:/usr/local/cuda-11.8/lib64 GGML_CUDA_MMVQ_SMALLK_ITERS=2 GGML_CUDA_MMVQ_FUSE_OLD=1 ~/pvc-b5-20261209/bin/mmvq_exact2
+    nvprof run (REPS=1) vs plain run: SAME
+
+## kernels that ran (nvprof --print-gpu-trace, one REPS=1 run per arm; per case when segments = case lines)
+### arm off
+whole-run kernels (launches):
+      54  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0>
+      12  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0>
+      66  quantize_q8_1
+       6  unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float>
+segments: 20; case lines: 20
+case   0: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   1: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   2: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   3: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   4: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x6 | quantize_q8_1 x6 | unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float> x3
+case   5: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   6: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   7: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   8: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   9: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x6 | quantize_q8_1 x6 | unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float> x3
+case  10: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  11: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  12: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  13: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  14: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  15: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  16: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  17: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  18: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  19: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+### arm fuse
+whole-run kernels (launches):
+      42  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0>
+      12  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0>
+       6  mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=0, bool=0>
+      60  quantize_q8_1
+segments: 20; case lines: 20
+case   0: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   1: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   2: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   3: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   4: mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   5: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   6: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   7: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   8: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   9: mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  10: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  11: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  12: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  13: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  14: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  15: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  16: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  17: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  18: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  19: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+### arm k2
+whole-run kernels (launches):
+      21  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0>
+      45  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0>
+      66  quantize_q8_1
+       6  unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float>
+segments: 20; case lines: 20
+case   0: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   1: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   2: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   3: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   4: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x6 | quantize_q8_1 x6 | unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float> x3
+case   5: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   6: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   7: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   8: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   9: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x6 | quantize_q8_1 x6 | unary_gated_op_kernel<__operator_&__(_INTERNAL_b6428eea_8_unary_cu_330c6d2c_2976582::op_silu(float)), float> x3
+case  10: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  11: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  12: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  13: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  14: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  15: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  16: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  17: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  18: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  19: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+### arm k2fuse
+whole-run kernels (launches):
+      21  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0>
+      33  mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0>
+       6  mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=1, bool=0>
+      60  quantize_q8_1
+segments: 20; case lines: 20
+case   0: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   1: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   2: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case   3: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   4: mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   5: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   6: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   7: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   8: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case   9: mul_mat_vec_q<ggml_type=8, int=1, bool=1, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  10: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  11: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  12: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  13: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  14: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  15: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  16: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  17: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+case  18: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=1, bool=0> x3 | quantize_q8_1 x3
+case  19: mul_mat_vec_q<ggml_type=8, int=1, bool=0, bool=0, bool=0> x3 | quantize_q8_1 x3
+
+## per-case output hashes
+  #  case (hash and timing fields removed)                                                                 off                fuse               k2                 k2fuse             verdict
+  0  q8_0 ncols=2048 nrows=8192 ch=0/0 glu=0 hash=* rerun=ok # attn_qkv / attn_q                           d920912865178f0b   d920912865178f0b   d920912865178f0b   d920912865178f0b   SAME
+  1  q8_0 ncols=2048 nrows=4096 ch=0/0 glu=0 hash=* rerun=ok # attn_gate (z)                               2ea61e92699d9a84   2ea61e92699d9a84   2ea61e92699d9a84   2ea61e92699d9a84   SAME
+  2  q8_0 ncols=4096 nrows=2048 ch=0/0 glu=0 hash=* rerun=ok # ssm_out / attn_output                       d8ab6db0af03e3ba   d8ab6db0af03e3ba   d8ab6db0af03e3ba   d8ab6db0af03e3ba   SAME
+  3  q8_0 ncols=2048 nrows=512 ch=0/0 glu=0 hash=* rerun=ok # attn_k / attn_v                              d0ffc7745f26e6a9   d0ffc7745f26e6a9   d0ffc7745f26e6a9   d0ffc7745f26e6a9   SAME
+  4  q8_0 ncols=2048 nrows=512 ch=0/0 glu=1 hash=* rerun=ok # shexp gate+up+swiglu (fused)                 498cbed04fa31694   498cbed04fa31694   498cbed04fa31694   498cbed04fa31694   SAME
+  5  q8_0 ncols=512 nrows=2048 ch=0/0 glu=0 hash=* rerun=ok # shexp down                                   9c35b66846023b96   9c35b66846023b96   9c35b66846023b96   9c35b66846023b96   SAME
+  6  q8_0 ncols=2048 nrows=248320 ch=0/0 glu=0 hash=* rerun=ok # output head                               695d8cb777ba83ec   695d8cb777ba83ec   695d8cb777ba83ec   695d8cb777ba83ec   SAME
+  7  q8_0 ncols=2048 nrows=12288 ch=0/0 glu=0 hash=* rerun=ok # qkv_gate whole                             8891b5c34d70edef   8891b5c34d70edef   8891b5c34d70edef   8891b5c34d70edef   SAME
+  8  q8_0 ncols=2048 nrows=512 ch=256/8 glu=0 hash=* rerun=ok # exp up (id)                                18c471e3c1dbe8f2   18c471e3c1dbe8f2   18c471e3c1dbe8f2   18c471e3c1dbe8f2   SAME
+  9  q8_0 ncols=2048 nrows=512 ch=256/8 glu=1 hash=* rerun=ok # exp gate+up+swiglu (id, fused)             8aa21be343a1e462   8aa21be343a1e462   8aa21be343a1e462   8aa21be343a1e462   SAME
+ 10  q8_0 ncols=512 nrows=2048 ch=256/8 glu=0 hash=* rerun=ok # exp down (id)                              2ba9d0a4b81c178b   2ba9d0a4b81c178b   2ba9d0a4b81c178b   2ba9d0a4b81c178b   SAME
+ 11  q8_0 ncols=3072 nrows=1000 ch=0/0 glu=0 hash=* rerun=ok # staged, odd rows                            50d3f8a7de1bef3a   50d3f8a7de1bef3a   50d3f8a7de1bef3a   50d3f8a7de1bef3a   SAME
+ 12  q8_0 ncols=2048 nrows=2050 ch=0/0 glu=0 hash=* rerun=ok # staged, rows%4!=0                           58ad7b27d6b0809e   58ad7b27d6b0809e   58ad7b27d6b0809e   58ad7b27d6b0809e   SAME
+ 13  q8_0 ncols=8192 nrows=1024 ch=0/0 glu=0 hash=* rerun=ok # staged, 8 trips                             b90f67dff252f3f1   b90f67dff252f3f1   b90f67dff252f3f1   b90f67dff252f3f1   SAME
+ 14  q8_0 ncols=1024 nrows=4100 ch=0/0 glu=0 hash=* rerun=ok # staged, 1 trip                              e15173e95533fee4   e15173e95533fee4   e15173e95533fee4   e15173e95533fee4   SAME
+ 15  q8_0 ncols=256 nrows=1000 ch=0/0 glu=0 hash=* rerun=ok # staged, 1 run/row                            7cbe28e799913cb3   7cbe28e799913cb3   7cbe28e799913cb3   7cbe28e799913cb3   SAME
+ 16  q8_0 ncols=2080 nrows=100 ch=0/0 glu=0 hash=* rerun=ok # fallback: 65 blocks                          46d56f558b7c04fc   46d56f558b7c04fc   46d56f558b7c04fc   46d56f558b7c04fc   SAME
+ 17  q8_0 ncols=4128 nrows=300 ch=0/0 glu=0 hash=* rerun=ok # fallback: 129 blocks                         5390a668f5e19e13   5390a668f5e19e13   5390a668f5e19e13   5390a668f5e19e13   SAME
+ 18  q8_0 ncols=800 nrows=700 ch=16/4 glu=0 hash=* rerun=ok # fallback: id, 25 blocks                      95ccd84c223baf78   95ccd84c223baf78   95ccd84c223baf78   95ccd84c223baf78   SAME
+ 19  q8_0 ncols=4096 nrows=1024 ch=64/4 glu=0 hash=* rerun=ok # id 64/4                                    49c7cc1cdccc6db0   49c7cc1cdccc6db0   49c7cc1cdccc6db0   49c7cc1cdccc6db0   SAME
+cases: 20; arms: 4; rerun/ref BAD flags: 0
+SAME
