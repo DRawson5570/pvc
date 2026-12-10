@@ -37,19 +37,44 @@
   <section class="hero">
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
-      <p class="sub">Every turn saved to disk by itself, a memory far larger than the live
-      window, picked up again after a restart.</p>
+      <p class="sub">Context that doesn't rot: a 34-line brief recited word for word
+      380,575 tokens deep. Exact recall 990,000 tokens back on a model with a 262k native
+      context window. 17 tokens/s at 300,000 tokens where plain llama.cpp does 4.6. On GPUs
+      from 2015.</p>
+      <ul class="highlights">
+        <li><strong>Context that doesn't rot:</strong> its 34-line brief recited word for
+        word at 380,575 tokens</li>
+        <li><strong>Fast at 300,000 tokens:</strong> 17.33 vs 4.58 tokens/s</li>
+        <li><strong>Far past the native window:</strong> exact recall 990,000 tokens back
+        on a 262k-native model</li>
+        <li><strong>Saved every turn, survives restarts</strong></li>
+        <li><strong>Next, in the lab:</strong> stitching library pages in on the fly</li>
+      </ul>
       <div class="btns">
         <a class="btn btn-solid" href="https://github.com/DRawson5570/pvc">GitHub</a>
         <a class="btn btn-outline" href="#get-started">Get started</a>
       </div>
-      <p class="hero-note">A page store beside the KV cache, from a patch series that also
-      carries CUDA decode work for older NVIDIA GPUs (Tesla M40) and runs CPU-only.</p>
     </div>
 
     <aside class="bench" aria-label="Measured decode speed">
       <p class="bench-kicker">Measured</p>
-      <h2>Decode at 200,000 tokens</h2>
+      <h2>Decode, tokens/s</h2>
+      <div class="bench-group">
+        <p class="bench-label">Development build &middot; earlier Q4_K_M file &middot; four
+        Tesla M40 24 GB &middot; 300,000 tokens</p>
+        <div class="bar-row">
+          <span class="bar-name">plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:26.4%"></div></div>
+          <span class="bar-val">4.58 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">with PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">17.33 tokens/s</span>
+        </div>
+        <p class="bench-note">
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a></p>
+      </div>
       <div class="bench-group">
         <p class="bench-label">Development build &middot; Q4_K_M GGUF whose metadata names
         Qwen4-35B-A3B &middot; three Tesla M40 24 GB &middot; 200,000 tokens</p>
@@ -67,6 +92,36 @@
         <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a></p>
       </div>
     </aside>
+  </section>
+
+  <!-- ============ HIGHLIGHTS IN DETAIL ============ -->
+  <section class="section" id="highlights-detail">
+    <h2 class="big">Highlights in detail</h2>
+    <ul class="details">
+      <li><strong>Context that doesn't rot.</strong> About four hours into one agent
+      session, the agent was asked to recite, word for word, the 34-line brief it had read
+      at the start. With 380,575 tokens in its context it reproduced all 34 lines exactly.
+      The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
+      (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build;
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">receipt</a>)</li>
+      <li><strong>Fast at 300,000 tokens.</strong> Decode at 300,000 tokens of history:
+      17.33 tokens/s with PVC, 4.58 without, on four Tesla M40s
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a>).
+      At 200,000 tokens on three M40s: 19.51 against 6.21
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a>).
+      Development build, earlier Q4_K_M file.</li>
+      <li><strong>Far past the native window.</strong> In July, Qwen3.6-35B-A3B (huihui
+      build), with a 262k native context window, held a page of about one million tokens
+      through PVC, and a code planted 990,000 tokens back came back exactly: 3.8 times past
+      its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k,
+      4/7 at 600k).
+      (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/july-990k/README.md">receipt</a>)</li>
+      <li><strong>Saved every turn, survives restarts.</strong> The page is written at the
+      end of every turn with no save calls; restart the server and the next turn picks the
+      session up from its page (<a href="#get-started">example</a>).</li>
+      <li><strong>In the lab, not in this release:</strong> stitching saved library pages
+      into a session's page on the fly.</li>
+    </ul>
   </section>
 
   <!-- ============ HOW: page + live window ============ -->
@@ -200,7 +255,7 @@ python3 tools/session_example.py recall</code></pre>
   <section class="section" id="history">
     <p class="bench-label">Qwen3.6-35B-A3B (huihui build), July</p>
     <h2 class="big">A page about a million tokens deep.</h2>
-    <p class="lead">Through PVC, with a trained window of 262,144 tokens, the session held
+    <p class="lead">Through PVC, with a native context window of 262,144 tokens, the session held
     a page of about one million tokens (1,000,041 cells), and a code planted 990,000 tokens
     back came back exactly: <code>FROST-DINGO-2236</code>. That is about 3.8 times past the
     trained window.</p>

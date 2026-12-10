@@ -124,7 +124,7 @@ code {
   align-items: center;
 }
 .hero h1 {
-  margin: 0 0 16px;
+  margin: 0 0 14px;
   font-size: clamp(34px, 4.4vw, 54px);
   line-height: 1.08;
   letter-spacing: -0.02em;
@@ -132,18 +132,36 @@ code {
 }
 .accent { color: var(--teal); }
 .hero .sub {
-  margin: 0 0 28px;
-  font-size: 19px;
+  margin: 0 0 22px;
+  font-size: 17px;
   color: var(--muted);
-  max-width: 34em;
+  max-width: 40em;
 }
+.highlights {
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+}
+.highlights li {
+  margin-bottom: 10px;
+  font-size: 15.5px;
+  color: var(--muted);
+  max-width: 40em;
+}
+.highlights li strong { color: var(--fg); font-size: 16px; }
+.details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.details li {
+  margin-bottom: 16px;
+  font-size: 14.5px;
+  color: var(--muted);
+  max-width: 46em;
+}
+.details li strong { color: var(--fg); }
 .btns { display: flex; gap: 14px; flex-wrap: wrap; }
-.hero-note {
-  margin: 24px 0 0;
-  font-size: 14px;
-  color: var(--muted);
-  max-width: 34em;
-}
 
 /* ---------- bench card ---------- */
 .bench {
