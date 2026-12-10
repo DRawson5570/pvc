@@ -402,3 +402,4 @@ code {
   .bar-row { grid-template-columns: 92px 1fr 88px; }
   .bar-name, .bar-val { font-size: 12.5px; }
 }
+.hero-video { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; margin: 8px 0 22px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12); background: #000; }
