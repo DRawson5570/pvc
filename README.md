@@ -3,6 +3,14 @@
 PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
 It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
 
+## Highlights
+
+- **Context that doesn't rot.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
+- **Fast at 300,000 tokens.** Decode at 300,000 tokens of history: **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
+- **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
+- **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
+- **In the lab, not in this release:** stitching saved library pages into a session's page on the fly.
+
 ## What it does
 
 A normal llama.cpp server keeps a conversation's attention state (the KV cache) in memory.
