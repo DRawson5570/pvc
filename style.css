@@ -162,6 +162,7 @@ code {
 }
 .bench h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; }
 .bench-label { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.bench-narrow { max-width: 560px; }
 .bench-group + .bench-group {
   margin-top: 18px;
   padding-top: 16px;

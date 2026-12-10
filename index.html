@@ -51,22 +51,6 @@
       <p class="bench-kicker">Measured</p>
       <h2>Decode at 200,000 tokens</h2>
       <div class="bench-group">
-        <p class="bench-label">Official ggml-org Q4_K_M &middot; RTX 3080 &middot; 200,000 tokens</p>
-        <div class="bar-row">
-          <span class="bar-name">plain llama.cpp</span>
-          <div class="bar-track"><div class="bar bar-plain" style="width:76.5%"></div></div>
-          <span class="bar-val">10.25 tokens/s</span>
-        </div>
-        <div class="bar-row">
-          <span class="bar-name">with PVC</span>
-          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
-          <span class="bar-val">13.39 tokens/s</span>
-        </div>
-        <p class="bench-note">The host was shared with other work, and the 200k plain phase
-        ran under heavier load, so part of that gap may be load.
-        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">receipt</a></p>
-      </div>
-      <div class="bench-group">
         <p class="bench-label">Development build &middot; Q4_K_M GGUF whose metadata names
         Qwen4-35B-A3B &middot; three Tesla M40 24 GB &middot; 200,000 tokens</p>
         <div class="bar-row">
@@ -209,6 +193,43 @@ LLAMA_PVC_DIR="$PWD/pvc-store" LLAMA_PVC_PREALLOC_CELLS=16384 ./build/bin/llama-
       <div class="codebar"><span>the example</span><button class="copy-btn" type="button">Copy</button></div>
       <pre><code>python3 tools/session_example.py remember
 python3 tools/session_example.py recall</code></pre>
+    </div>
+  </section>
+
+  <!-- ============ HISTORY ============ -->
+  <section class="section" id="history">
+    <p class="bench-label">Qwen3.6-35B-A3B (huihui build), July</p>
+    <h2 class="big">A page about a million tokens deep.</h2>
+    <p class="lead">Through PVC, with a trained window of 262,144 tokens, the session held
+    a page of about one million tokens (1,000,041 cells), and a code planted 990,000 tokens
+    back came back exactly: <code>FROST-DINGO-2236</code>. That is about 3.8 times past the
+    trained window.</p>
+    <p class="step-note">Wider recall batteries at that depth were mixed: the k4v4 store
+    scored 6/6 at 262,144, 6/7 at 400,000 and 4/7 at 600,000.</p>
+  </section>
+
+  <!-- ============ MORE MEASUREMENTS ============ -->
+  <section class="section" id="more">
+    <h2 class="big">More measurements</h2>
+    <p class="lead">The same 200,000-token decode on the RTX 3080 with the official model
+    file:</p>
+    <div class="bench bench-narrow">
+      <div class="bench-group">
+        <p class="bench-label">Official ggml-org Q4_K_M &middot; RTX 3080 &middot; 200,000 tokens</p>
+        <div class="bar-row">
+          <span class="bar-name">plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:76.5%"></div></div>
+          <span class="bar-val">10.25 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">with PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">13.39 tokens/s</span>
+        </div>
+        <p class="bench-note">The host was shared with other work, and the 200k plain phase
+        ran under heavier load, so part of that gap may be load.
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">receipt</a></p>
+      </div>
     </div>
   </section>
 
