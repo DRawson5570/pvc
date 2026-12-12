@@ -10,7 +10,9 @@ Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can s
 
 [Watch the PVC walkthrough (5:37)](https://drawson5570.github.io/pvc/#video)
 
-At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=3#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
+At [1:04](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=64), compare two stages at 300,000 tokens. In a [development run on an RTX 3080](receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440) with the page in host RAM, PVC reused 297,956 tokens. Compiling [the previous 384-token reply and a 194-token follow-up](receipts/dev-build/s/rtx3080/results_host/300k/B/warm_prompt_meta.json) took **6.81 seconds**. The [first token arrived after 27.26 seconds](receipts/dev-build/s/rtx3080/results_host/300k/B/result.json#L517-L521). In a [separate run on four Tesla M40s](receipts/m40-300k/README.md), generating 384 tokens after the initial read took **22 seconds with PVC and 84 seconds with plain llama.cpp**.
+
+At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
 
 ## Highlights
 
@@ -28,7 +30,7 @@ Upstream llama.cpp can already keep that state beyond one request in two ways:
 `--cache-ram` keeps recent prompt caches in host memory while the server runs, and
 `--slot-save-path` with `POST /slots/{id}?action=save` and `?action=restore` writes a slot to a file and reads it back when a client asks for it.
 
-PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=3#t=123) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
+PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=123) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
 
 - Every turn is saved by itself. At the end of a turn the server copies the session's cells into the page and writes it to a file named after the session. Clients send a `session_id`; they make no save or restore calls.
 - The page does not have to fit in the live cache. The live window (`-c`) can stay a few thousand cells while the page holds the long history, in GPU memory or, much slower, in host memory.
