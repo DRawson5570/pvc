@@ -38,9 +38,9 @@
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
       <video id="video" aria-label="PVC walkthrough, 5 minutes 37 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
-        <source src="video/pvc.mp4?v=2" type="video/mp4">
+        <source src="video/pvc.mp4?v=3" type="video/mp4">
       </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=2#t=183">3:03 · One codebase, a week of questions →</a></p>
+      <p class="video-link"><a href="video/pvc.mp4?v=3#t=183">3:03 · One codebase, a week of questions →</a></p>
       <p class="sub">PVC compiles your conversation into a page. Ask a follow-up and the model
       can use the matching history without compiling it all again. In our 200,000-token
       test on an RTX 3080, the first answer started after <strong>28 minutes</strong>.
@@ -51,8 +51,7 @@
       with our development build, <strong>38 of 60 follow-ups</strong> needed zero new tokens compiled.
       The model still processed the live window.</p>
       <ul class="highlights">
-        <li><strong>Context that doesn't rot:</strong> its 34-line brief recited word for
-        word at 380,575 tokens</li>
+        <li>At <strong>380,575 tokens</strong>, the agent recited its entire 34-line brief word for word.</li>
         <li><strong>Fast at 300,000 tokens:</strong> 17.33 vs 4.58 tokens/s</li>
         <li><strong>Far past the native window:</strong> exact recall 990,000 tokens back
         on a 262k-native model</li>
@@ -107,7 +106,7 @@
   <section class="section" id="highlights-detail">
     <h2 class="big">Highlights in detail</h2>
     <ul class="details">
-      <li><strong>Context that doesn't rot.</strong> About four hours into one agent
+      <li><strong>Recalling the original brief.</strong> About four hours into one agent
       session, the agent was asked to recite, word for word, the 34-line brief it had read
       at the start. With 380,575 tokens in its context it reproduced all 34 lines exactly.
       The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
@@ -137,24 +136,24 @@
   <section class="section" id="how">
     <h2 class="big">A page beside the KV cache.</h2>
     <p class="lead">A normal llama.cpp server keeps a conversation's attention state in
-    memory. PVC adds a page store beside it: the page holds the long history on disk, the
-    live window stays small, and the model attends to both together.</p>
+    memory. PVC adds a page store beside it. As the page grows one chunk at a time,
+    the live window stays small. The model attends to both together.</p>
 
-    <div class="diagram" role="img" aria-label="Diagram: new text lands in the small live window; at the end of a turn the session's cells are folded into the page and saved to a file; after a restart the page is loaded and the matching cells reused.">
+    <div class="diagram" role="img" aria-label="Each chunk moves from the live window to the page. The server saves the page to disk at the end of each turn and can reload it after a restart.">
       <div class="d-box d-window">
         <span class="d-tag d-tag-window">LIVE WINDOW (&minus;c)</span>
-        <span class="d-text">a few thousand cells that fit in memory; new text lands here</span>
+        <span class="d-text">a fresh attention cache for each small chunk</span>
       </div>
       <div class="d-arrows">
-        <span class="d-arrow">&darr;&nbsp; end of turn: fold the session's cells into the page</span>
-        <span class="d-arrow">&uarr;&nbsp; after a restart: load the page, reuse the matching cells</span>
+        <span class="d-arrow">&darr;&nbsp; save each chunk’s attention data to the page</span>
+        <span class="d-arrow">&uarr;&nbsp; read earlier chunks as needed</span>
       </div>
       <div class="d-box d-page">
         <span class="d-tag d-tag-page">PAGE</span>
-        <span class="d-text">the long history, held on disk in GPU memory or, much slower, in host memory</span>
+        <span class="d-text">earlier chunks in GPU or host memory</span>
       </div>
-      <p class="d-foot">Saved every turn to a file named after the session &mdash; kill the
-      server, load the file, carry on: the conversation is picked up again.</p>
+      <p class="d-foot">At the end of each turn, PVC saves the page to disk. After a restart,
+      it reloads the page and reuses the matching history.</p>
     </div>
   </section>
 
@@ -186,10 +185,11 @@
       </article>
 
       <article class="card">
-        <span class="tag tag-amber">Context that does not rot</span>
-        <p>Old tokens stay exactly as written: the server reuses the matching cells and
-        processes again only the newest part of the conversation. The model attends to the
-        page and the live cache together.</p>
+        <span class="tag tag-amber">How PVC helps resist context rot</span>
+        <p>PVC builds the page one small chunk at a time. It saves each chunk’s attention
+        data and clears the live attention cache for the next chunk. The model can still
+        use earlier chunks without encoding them again.
+        <a href="video/pvc.mp4?v=3#t=123">Watch the animation at 2:03</a>.</p>
       </article>
 
       <article class="card">
