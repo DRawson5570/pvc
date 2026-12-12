@@ -9,7 +9,7 @@ otherwise unchanged.
 | Folder | What it backs |
 |---|---|
 | [Five-fact recall review](recall-review.md) | Reviewed scores and the six replies where the original scorer missed correct codes |
-| [Stitching](stitching/README.md) | December 12 lab test with an experimental tool, including the six assignments, responses and timing |
+| [Stitching](stitching/README.md) | Public CLI and prototype runs, with six assignments, raw answers, timings and restart checks |
 | [compile-speed/](compile-speed/README.md) | December 11 M40 development measurements and separate checks of the 23-patch public tree |
 | `stranger-pass/` | A fresh clone built and run exactly as the README says |
 | `official-model/` | The official ggml-org Q4_K_M: download hashes against the Hugging Face API, GGUF metadata, the README example and a 50,000-token recall run on an RTX 3080 |

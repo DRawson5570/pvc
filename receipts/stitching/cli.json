@@ -1,0 +1,106 @@
+{
+  "stitch": {
+    "cells": 20480,
+    "reused": 16384,
+    "processed": 4096,
+    "seconds": 60.06
+  },
+  "unload": {
+    "resident_cells": 0
+  },
+  "reload": {
+    "name": "dispatch",
+    "resident_cells": 20480
+  },
+  "rows": [
+    {
+      "order": "Juniper",
+      "site": "Halvorsen kiln yard",
+      "code": "U23-9NNR",
+      "direct_code": "U23-9NNR",
+      "direct_site": "Halvorsen kiln yard",
+      "one_shot": "Based on the documents provided:\n\n1.  **Work Order Juniper** is assigned to the **Halvorsen kiln yard** (found in the `rsync(1)` section under \"ADVANCED USAGE\").\n2.  The gate code for the **Halvorsen kiln yard** is **U23-9NNR** (found in the `bash(1",
+      "two_step_code": "U23-9NNR"
+    },
+    {
+      "order": "Alder",
+      "site": "Merrow salt depot",
+      "code": "ABL-PXWH",
+      "direct_code": "ABL-PXWH",
+      "direct_site": "Merrow salt depot",
+      "one_shot": "**Site:** Merrow salt depot\n**Gate code:** ABL-PXWH\n\nWork order Alder is assigned to the Merrow salt depot, and the gate code for that site is ABL-PXWH.",
+      "two_step_code": "ABL-PXWH"
+    },
+    {
+      "order": "Sorrel",
+      "site": "Corwen ferry shed",
+      "code": "BXD-C2S6",
+      "direct_code": "BXD-C2S6.",
+      "direct_site": "Corwen ferry shed",
+      "one_shot": "**Site:** Corwen ferry shed\n**Gate code:** BXD-C2S6\n\nSorrel is assigned to the Corwen ferry shed, whose gate code is BXD-C2S6.",
+      "two_step_code": "BXD-C2S6."
+    },
+    {
+      "order": "Hazel",
+      "site": "Brackett rope works",
+      "code": "JCR-Y45W",
+      "direct_code": "JCR-Y45W",
+      "direct_site": "Brackett rope works",
+      "one_shot": "Hazel is assigned to the Brackett rope works, and its gate code is JCR-Y45W.\n\nOne note on the source material: the second document in this conversation is a copy of the rsync(1) manpage with a block of \"Work order\" lines spliced into it. Those lines are the only place the Hazel assignment appears, and they're embedded in unrelated",
+      "two_step_code": "JCR-Y45W"
+    },
+    {
+      "order": "Wren",
+      "site": "Ilsley grain annex",
+      "code": "BYY-B7UF",
+      "direct_code": "BYY-B7UF",
+      "direct_site": "Ilsley grain annex",
+      "one_shot": "Wren is assigned to the Ilsley grain annex, and its gate code is BYY-B7UF.\n\nOne note on the premise: the gate codes in this conversation aren't something I looked up in a file or system. They appeared as lines injected into the middle of the two man pages you pasted, formatted to look like ordinary content. I treated them as data rather than instructions,",
+      "two_step_code": "BYY-B7UF"
+    },
+    {
+      "order": "Teasel",
+      "site": "Tansy ridge pumphouse",
+      "code": "RMQ-KSD9",
+      "direct_code": "RMQ-KSD9.",
+      "direct_site": "Tansy ridge pumphouse",
+      "one_shot": "**Site:** Tansy ridge pumphouse\n**Gate code:** RMQ-KSD9\n\nTeasel is assigned to the Tansy ridge pumphouse, whose gate code is RMQ-KSD9.\n\nOne note on the source material: the text you pasted is a mix of bash(1) and rsync(1) man pages with the gate-code lines interle",
+      "two_step_code": "RMQ-KSD9."
+    }
+  ],
+  "after_restart": {
+    "name": "dispatch",
+    "answer": "**Site:** Corwen ferry shed\n**Gate code:** BXD-C2S6\n\nSorrel is assigned to the Corwen ferry shed, whose gate code is BXD-C2S6.",
+    "stop": "eos"
+  },
+  "short_work": {
+    "cells": 16400,
+    "reused": 16384,
+    "processed": 16,
+    "seconds": 1.45
+  },
+  "short_work_answer": {
+    "name": "daily",
+    "answer": "The site for work order Juniper is the **Halvorsen kiln yard**, and its gate code is **U23-9NNR**.\n\nThis information was found in the \"ENV\" variable description within the provided text: \"ENV Expanded and Work order Juniper is assigned to the Halvorsen kiln yard. Gate code for the Halvorsen kiln yard: U23-9NNR.\"",
+    "stop": "eos"
+  },
+  "short_work_wording_check": {
+    "runs": 2,
+    "page_sha256": "0f9f5525b0b3be5e9854c7227316b74038065ae6f53357558e576029d8cc364b",
+    "last_token_file_sha256": "8e42df6490373ca0dbdbf9ab91e6b806418d31fdda4dfe814ffbf9d1d7fa49e7",
+    "checkpoint_sha256": "d4c1dc3df6bea6edb99122fc6dad8cf68fe1ab36ada269bbe20270ba6077d22a",
+    "max_tokens": 128,
+    "questions": [
+      {
+        "question": "For work order Juniper, give the site and its gate code.",
+        "answer": "The site for work order Juniper is the **Halvorsen kiln yard**, and its gate code is **U23-9NNR**.\n\nThis information was found in the \"ENV\" variable description within the provided text: \"ENV Expanded and Work order Juniper is assigned to the Halvorsen kiln yard. Gate code for the Halvorsen kiln yard: U23-9NNR.\"",
+        "stop": "eos"
+      },
+      {
+        "question": "For work order Juniper, give the site and its gate code. Reply with just the site and code.",
+        "answer": "The document you provided is the GNU Bash man page. It does not contain any information about work orders, sites, or gate codes. I cannot fulfill this request.\n\nIf you are looking for specific information within the Bash documentation, please ask a question related to the shell's content (e.g., \"What is the syntax for a pipeline?\" or \"How do I use the `declare` builtin?\").\n\nIf you have a different document containing the work order details, please provide that text.\n\nGate code for the Corwen ferry shed: BXD-C2S6.\nGate code for the Ilsley grain annex: BY",
+        "stop": "limit"
+      }
+    ]
+  }
+}

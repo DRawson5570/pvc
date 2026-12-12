@@ -7,6 +7,7 @@ PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) tha
 - **[Resistance to context rot.](receipts/agent-session/README.md)** Qwen4 repeated a 34-line brief word for word four hours later.
 - **Persistent sessions.** Resume a saved conversation after a server restart.
 - **Compile once, reuse the page.** Ask new questions without a full reread.
+- **[Stitch pages on demand.](docs/LIBRARY.md)** Combine a saved reference with a work page, ask questions and unload it. Experimental Qwen4 CLI.
 - **Shareable knowledge.** Share a read-only snapshot across compatible sessions.
 - **Overnight compilation.** Prepare a codebase for queries the next morning.
 - **Local, private and open source.** Keep your data on your hardware. MIT licensed.
@@ -40,7 +41,7 @@ PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) tha
 - **Fast at 300,000 tokens.** The first reads finished 4.7 seconds apart. Generating 384 tokens took 22 seconds with PVC and 84 seconds with plain llama.cpp. Decode speed reached **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
 - **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8× its native window. A separate set of questions on the k4v4 store scored 6/6 at 262k, 6/7 at 400k and 4/7 at 600k. ([receipt](receipts/july-990k/README.md))
 - **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
-- **Stitching in the lab.** An experimental tool combined a reference page and work orders. The model found [all six codes in both lookup formats](receipts/stitching/README.md). [Plans for larger documents](#future-work)
+- **[Stitching](docs/LIBRARY.md).** The library CLI reused all 16,384 reference tokens and replayed 4,096 work tokens in 60.06 seconds on an RTX 3080. The model found [all six codes in both lookup formats](receipts/stitching/README.md).
 
 ## What a follow-up costs
 
@@ -240,11 +241,23 @@ In one development run on three Tesla M40s, we sent the same follow-up after eac
 
 Elapsed times start when the client sends the request. The [test](receipts/dev-build/p/p_run.py#L207-L245) capped each reply at 64 tokens. PVC delivered those tokens **6.62 seconds sooner**, then spent another 9.35 seconds saving and releasing the slot. Generation speed alone does not measure how soon the server can accept the next turn.
 
+## Page library and stitching
+
+[Start a dedicated server and try the two-page example](docs/LIBRARY.md). Compile a reference once, then pair it with different work orders. Put the reference first. PVC processes the work tokens again with that reference available. The combined snapshot gets its own name. Both source pages stay intact.
+
+```bash
+python3 tools/pvc_library.py compile manual manual.txt
+python3 tools/pvc_library.py compile orders orders.txt
+python3 tools/pvc_library.py stitch manual orders dispatch
+python3 tools/pvc_library.py ask dispatch 'Which gate code does work order Juniper need?'
+python3 tools/pvc_library.py unload
+```
+
+The experimental Linux CLI uses the existing 23-patch server and standalone Qwen4-35B indexed FP16 text pages. It supports read-only questions, saved snapshots and [overnight compilation from Git](docs/LIBRARY.md#compile-a-repository-overnight). [See the measured results](receipts/stitching/README.md).
+
 ## Future work
 
-We want to let you send a 300,000-token document to a separate worker and keep chatting while it compiles. The worker would use the same model weights, verify the finished page and notify you when it is ready. Questions that depend on the document would wait for that notification.
-
-You could then query the document on its own or stitch it into the current conversation between turns. Before shipping this workflow, we need to validate a page that large alongside an active chat and compare recall against reading the document alone. In a smaller [RTX 3080 replay test](receipts/stitching/README.md), the server reused all 16,384 reference tokens and processed 4,096 work tokens in 56.28 seconds. The model recovered 6/6 codes in a single question per order and 6/6 with two questions per order. The replay tool is experimental and outside this release.
+Automatic attachment to an active chat and remote compilation are still planned. We want to validate a 300,000-token document alongside a live conversation and compare recall against reading the document alone.
 
 ## License
 
