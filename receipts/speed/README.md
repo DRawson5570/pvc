@@ -37,8 +37,8 @@ them. The request asks for the five facts and then a short program.
 - At 200k with PVC the fifth fact was wrong: "repair bay updated return notices" came back as "south dock sorted stock
   labels".
 - Every restart answer named the courier seal `M7P2Q9` correctly.
-- The automatic helper scores in the logs (3/5) are wrong: they look for lower-case keys, and these replies wrote the
-  labels in capitals.
+- The scorer missed two correct codes under uppercase labels in both 100k replies and the 200k PVC reply.
+  The reviewed scores are 5/5, 5/5 and 4/5 respectively. [Compare the replies and scoring](../recall-review.md).
 
 **Why `-ub` differs from Measurement M's 512.** With the official file, 2,581 MiB of the model sits on the GPU (the
 development file put 1,564 MiB there).

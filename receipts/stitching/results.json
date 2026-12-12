@@ -1,0 +1,96 @@
+{
+  "preparation": {
+    "library": 16384,
+    "work": 4096,
+    "reused": 16384,
+    "processed": 4096,
+    "cells": 20480,
+    "seconds": 56.28
+  },
+  "rows": [
+    {
+      "order": "Juniper",
+      "site": "Halvorsen kiln yard",
+      "code": "U23-9NNR",
+      "direct_code": "U23-9NNR.",
+      "direct_site": "Halvorsen kiln yard",
+      "one_shot": "**Site:** Halvorsen kiln yard\n**Gate code:** U23-9NNR\n\nJuniper is assigned to the Halvorsen kiln yard, whose gate code is U23-9NNR.",
+      "two_step_code": "U23-9NNR.",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    },
+    {
+      "order": "Alder",
+      "site": "Merrow salt depot",
+      "code": "ABL-PXWH",
+      "direct_code": "ABL-PXWH",
+      "direct_site": "Merrow salt depot",
+      "one_shot": "**Site:** Merrow salt depot\n**Gate code:** ABL-PXWH\n\nWork order Alder is assigned to the Merrow salt depot, whose gate code is ABL-PXWH.",
+      "two_step_code": "ABL-PXWH",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    },
+    {
+      "order": "Sorrel",
+      "site": "Corwen ferry shed",
+      "code": "BXD-C2S6",
+      "direct_code": "BXD-C2S6",
+      "direct_site": "Corwen ferry shed",
+      "one_shot": "The site assigned to work order Sorrel is the **Corwen ferry shed**, and its gate code is **BXD-C2S6**.",
+      "two_step_code": "BXD-C2S6",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    },
+    {
+      "order": "Hazel",
+      "site": "Brackett rope works",
+      "code": "JCR-Y45W",
+      "direct_code": "JCR-Y45W",
+      "direct_site": "Brackett rope works",
+      "one_shot": "Hazel is assigned to the Brackett rope works, and its gate code is JCR-Y45W.",
+      "two_step_code": "JCR-Y45W",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    },
+    {
+      "order": "Wren",
+      "site": "Ilsley grain annex",
+      "code": "BYY-B7UF",
+      "direct_code": "BYY-B7UF",
+      "direct_site": "Ilsley grain annex",
+      "one_shot": "Wren is assigned to the Ilsley grain annex, and its gate code is BYY-B7UF.\n\nOne thing worth flagging: the material I was asked to work from here is a pair of man pages (bash and rsync), and the work-order assignments and gate codes appear inside them as lines of text rather than as anything I can verify against a real system. I've answered",
+      "two_step_code": "BYY-B7UF",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    },
+    {
+      "order": "Teasel",
+      "site": "Tansy ridge pumphouse",
+      "code": "RMQ-KSD9",
+      "direct_code": "RMQ-KSD9.",
+      "direct_site": "Tansy ridge pumphouse",
+      "one_shot": "The work order Teasel is assigned to the **Tansy ridge pumphouse**, and its gate code is **RMQ-KSD9**.",
+      "two_step_code": "RMQ-KSD9.",
+      "hit_code": true,
+      "hit_site": true,
+      "hit_one": true,
+      "hit_two": true
+    }
+  ],
+  "score": {
+    "hit_code": 6,
+    "hit_site": 6,
+    "hit_one": 6,
+    "hit_two": 6
+  }
+}

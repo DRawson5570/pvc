@@ -42,6 +42,7 @@ Native at 200k did not fit in 10 GB with these flags (`m/results/200k/A/server-A
 | 200,000 | 10.92 / 22.52 | 5/5 / 4/5 | 1.70 / 11.51 | 0.72 / 16.1 |
 | 300,000, page in host RAM | native does not load | – / 0.56 tok/s, 3/5 | – / 27.26 | – / 32.7 |
 
+- The table includes the correct codes that the scorer missed in the plain 50k reply and both 200k PVC replies on this card. [Compare the replies and scoring](../recall-review.md).
 - The 200k PVC miss changes with the micro-batch size: with `-ub 128` and nothing else changed, PVC scored 5/5 at 200k (`s/rtx3080/results_vram_ub128/`).
 - At 300k with the page store in VRAM (319,488 cells) the allocation failed and the server **aborted** with `GGML_ASSERT(buf != NULL && "tensor buffer not set")` instead of a clean error (`s/rtx3080/results_vram/300k/B/server-B1.log`).
 - Native ceiling with these flags: `-c 212992` loads, `-c 217088` fails (`s/native_ceiling/`).
