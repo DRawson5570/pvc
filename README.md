@@ -8,11 +8,13 @@ In our 200,000-token test on an RTX 3080, the first answer started after **28 mi
 
 Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window.
 
-[Watch the PVC walkthrough (5:37)](https://drawson5570.github.io/pvc/#video)
+[Watch the PVC walkthrough (6:00)](https://drawson5570.github.io/pvc/#video)
 
-At [1:04](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=64), compare two stages at 300,000 tokens. In a [development run on an RTX 3080](receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440) with the page in host RAM, PVC reused 297,956 tokens. Compiling [the previous 384-token reply and a 194-token follow-up](receipts/dev-build/s/rtx3080/results_host/300k/B/warm_prompt_meta.json) took **6.81 seconds**. The [first token arrived after 27.26 seconds](receipts/dev-build/s/rtx3080/results_host/300k/B/result.json#L517-L521). In a [separate run on four Tesla M40s](receipts/m40-300k/README.md), generating 384 tokens after the initial read took **22 seconds with PVC and 84 seconds with plain llama.cpp**.
+At [1:04](https://drawson5570.github.io/pvc/video/pvc.mp4?v=5#t=64), compare two stages at 300,000 tokens. In a [development run on an RTX 3080](receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440) with the page in host RAM, PVC reused 297,956 tokens. Compiling [the previous 384-token reply and a 194-token follow-up](receipts/dev-build/s/rtx3080/results_host/300k/B/warm_prompt_meta.json) took **6.81 seconds**. The [first token arrived after 27.26 seconds](receipts/dev-build/s/rtx3080/results_host/300k/B/result.json#L517-L521). In a [separate run on four Tesla M40s](receipts/m40-300k/README.md), generating 384 tokens after the initial read took **22 seconds with PVC and 84 seconds with plain llama.cpp**.
 
-At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
+At [1:25](https://drawson5570.github.io/pvc/video/pvc.mp4?v=5#t=85), see [how reusing the previous reply affects a 200k follow-up](#reusing-the-previous-reply).
+
+At [3:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=5#t=206), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
 
 ## Highlights
 
@@ -30,7 +32,7 @@ Upstream llama.cpp can already keep that state beyond one request in two ways:
 `--cache-ram` keeps recent prompt caches in host memory while the server runs, and
 `--slot-save-path` with `POST /slots/{id}?action=save` and `?action=restore` writes a slot to a file and reads it back when a client asks for it.
 
-PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=4#t=123) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
+PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=5#t=146) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
 
 - Every turn is saved by itself. At the end of a turn the server copies the session's cells into the page and writes it to a file named after the session. Clients send a `session_id`; they make no save or restore calls.
 - The page does not have to fit in the live cache. The live window (`-c`) can stay a few thousand cells while the page holds the long history, in GPU memory or, much slower, in host memory.
@@ -199,6 +201,19 @@ Two model files were used:
 
 The two timing rows and the argsort row were recorded during development with the same kernel code.
 Long-context costs measured with the development build are in [LIMITATIONS.md](LIMITATIONS.md#costs).
+
+### Reusing the previous reply
+
+In one development run on three Tesla M40s, we sent the same follow-up after each server answered the same 200,000-token prompt. Each retained its own reply. With `LLAMA_PVC_GEN_MANIFEST=1`, PVC [reused 200,383 tokens](receipts/dev-build/p/results/200k/B/server-B1.log#L361-L369) and compiled zero new tokens. Both servers processed 195 live tokens.
+
+| Warm follow-up | [Plain llama.cpp](receipts/dev-build/p/results/200k/A/result.json#L513-L598) | [PVC with reuse](receipts/dev-build/p/results/200k/B/result.json#L520-L605) |
+|---|---:|---:|
+| First token | 5.92 s | 6.32 s |
+| Generation speed | 6.21 tokens/s | 19.96 tokens/s |
+| 64 tokens delivered | 16.09 s | 9.47 s |
+| Server ready again | 16.09 s | 18.82 s |
+
+Elapsed times start when the client sends the request. The [test](receipts/dev-build/p/p_run.py#L207-L245) capped each reply at 64 tokens. PVC delivered those tokens **6.62 seconds sooner**, then spent another 9.35 seconds saving and releasing the slot. Generation speed alone does not measure how soon the server can accept the next turn.
 
 ## Future work
 
