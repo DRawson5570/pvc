@@ -10,11 +10,11 @@ Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can s
 
 [Watch the PVC walkthrough (5:37)](https://drawson5570.github.io/pvc/#video)
 
-At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=2#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
+At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=3#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
 
 ## Highlights
 
-- **Context that doesn't rot.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
+- **Recalling the original brief.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
 - **2.57× faster prompt compilation on a large page.** With 485,129 cells already saved, compiling 10,000 more tokens took 198.11 seconds, down from 509.17. The page and all four sidecars matched byte for byte. One paired development run on four Tesla M40s, Qwen4-35B-A3B Q8_0. [Measurements and limits](receipts/compile-speed/README.md)
 - **Fast at 300,000 tokens.** Decode at 300,000 tokens of history: **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
 - **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
@@ -28,7 +28,7 @@ Upstream llama.cpp can already keep that state beyond one request in two ways:
 `--cache-ram` keeps recent prompt caches in host memory while the server runs, and
 `--slot-save-path` with `POST /slots/{id}?action=save` and `?action=restore` writes a slot to a file and reads it back when a client asks for it.
 
-PVC adds a page store beside the KV cache:
+PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=3#t=123) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
 
 - Every turn is saved by itself. At the end of a turn the server copies the session's cells into the page and writes it to a file named after the session. Clients send a `session_id`; they make no save or restore calls.
 - The page does not have to fit in the live cache. The live window (`-c`) can stay a few thousand cells while the page holds the long history, in GPU memory or, much slower, in host memory.
