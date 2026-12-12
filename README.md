@@ -6,7 +6,9 @@ It lets a chat session keep its attention state on disk and pick it up again aft
 PVC compiles the conversation into a page. On the next turn, the model can consult the matching history without compiling it all over again.
 In our 200,000-token test on an RTX 3080, the first answer started after **28 minutes**. The follow-up started after **26 seconds**. PVC reused 197,956 tokens, compiled 578 more and processed a 2,044-token live window. [Timings](receipts/speed/README.md) · [Server log](receipts/speed/runs/final-pvc200k-ub128/200k/B/server-B1.log#L303)
 
-[Watch the overview (1:46)](https://drawson5570.github.io/pvc/#video) · [Original YouTube walkthrough (2:51)](https://www.youtube.com/watch?v=Y7fLwZ-KSYo)
+Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window.
+
+[Watch the PVC walkthrough (5:12)](https://drawson5570.github.io/pvc/#video)
 
 ## Highlights
 
