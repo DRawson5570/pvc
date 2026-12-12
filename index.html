@@ -58,10 +58,10 @@
     </div>
 
     <div class="hero-media">
-      <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=8">
-        <source src="video/pvc.mp4?v=9" type="video/mp4">
+      <video id="video" aria-label="PVC walkthrough, 4 minutes 12 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=8">
+        <source src="video/pvc.mp4?v=10" type="video/mp4">
       </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=9">Watch the PVC walkthrough (6:33) →</a></p>
+      <p class="video-link"><a href="video/pvc.mp4?v=10">Watch the PVC walkthrough (4:12) →</a></p>
       <aside class="bench" aria-label="Measured decode speed">
         <p class="bench-kicker">Measured</p>
         <h2>Decode, tokens/s</h2>
@@ -98,24 +98,22 @@
       <li><strong>PVC builds the page during the first read.</strong> In a
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">300,000-token test on four M40s</a>,
       first-read times differed by just 4.7 seconds. PVC then generated the reply at 3.8× the speed of plain llama.cpp.
-      <a href="video/pvc.mp4?v=9#t=39">Watch the comparison at 0:39</a>.</li>
+      <a href="video/pvc.mp4?v=10#t=20">Watch how PVC saves the first read at 0:20</a>.</li>
       <li><strong>Asking a follow-up.</strong> On a warm follow-up at 200,000 tokens on an RTX 3080,
       plain llama.cpp started answering in 2.38 seconds and PVC in 26.05 seconds, including 6.15 seconds of compilation.
-      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">Timings</a>.
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">Timings</a> · <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/recall-review.md">Five-fact recall review</a>.
       In a separate <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/restore-checks/server_log_pvc_lines.txt">coding session on four M40s</a>
       with a development build, 38 of 60 follow-ups needed no new tokens compiled. The model still processed the live window.
-      <a href="video/pvc.mp4?v=9#t=75">Watch the 60 turns at 1:15</a>.</li>
+      <a href="video/pvc.mp4?v=10#t=77">See the 60 restore checks at 1:17</a>.</li>
       <li><strong>Reusing the previous reply.</strong> On three Tesla M40s with 200,000 tokens of history,
       a development build with <code>LLAMA_PVC_GEN_MANIFEST=1</code> began answering in 6.32 seconds,
       versus 5.92 seconds for plain llama.cpp. PVC delivered 64 tokens in 9.47 seconds versus 16.09.
       Including the save, PVC was ready for the next request at 18.82 seconds.
-      <a href="video/pvc.mp4?v=9#t=85">Watch the comparison at 1:25</a> ·
       <a href="https://github.com/DRawson5570/pvc#reusing-the-previous-reply">Timings and logs</a></li>
       <li><strong>Short follow-ups at 300,000 tokens.</strong> In a development run on an RTX 3080
       with the page in host RAM, PVC reused 297,956 tokens. Compiling 578 more tokens
       (the 384-token reply plus a 194-token follow-up) took
       <strong>6.81 seconds</strong>. The first token arrived after 27.26 seconds.
-      <a href="video/pvc.mp4?v=9#t=64">Watch at 1:04</a> ·
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440">Server log</a></li>
       <li><strong>Generating 384 tokens at 300,000 tokens of history.</strong> In a separate
       development run on four Tesla M40s, generation took 22 seconds with PVC and
@@ -126,19 +124,21 @@
       Development build, earlier Q4_K_M file.</li>
       <li><strong>Far past the native window.</strong> In July, Qwen3.6-35B-A3B (huihui
       build), with a 262k native context window, held a page of about one million tokens
-      through PVC, and a code planted 990,000 tokens back came back exactly: 3.8 times past
-      its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k,
-      4/7 at 600k).
+      through PVC, and a code planted 990,000 tokens back came back exactly. That’s 3.8× its native window.
+      <a href="video/pvc.mp4?v=10#t=115">Watch at 1:55</a>.
       (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/july-990k/README.md">receipt</a>)</li>
       <li><strong>Saved every turn, survives restarts.</strong> The page is written at the
       end of every turn with no save calls; restart the server and the next turn picks the
       session up from its page (<a href="#get-started">example</a>).</li>
-      <li><strong>Compile the deployed commit overnight.</strong> A customer reports two charges for one order.
-      The engineer on call can ask which parts of checkout retry a payment. The next shift can query
-      the same read-only snapshot. <a href="video/pvc.mp4?v=9#t=206">See the example at 3:26</a>.</li>
-      <li><strong>Lab preview.</strong> What if the agent could bring the right version of the
-      payment manual into that same chat? <a href="video/pvc.mp4?v=9#t=290">See the library at 4:50</a>
-      and <a href="video/pvc.mp4?v=9#t=315">the stitching tests at 5:15</a>.
+      <li><strong>Compile a codebase overnight.</strong> In the morning, several engineers can ask
+      different questions about the same read-only snapshot.
+      <a href="video/pvc.mp4?v=10#t=57">See reusable pages at 0:57</a>.</li>
+      <li><strong>Stitching in the lab.</strong> The model used a reference page to find the gate codes
+      for six work orders. It got <strong>6/6 in one question per order and 6/6 in two steps</strong>.
+      The server reused 16,384 reference tokens and processed 4,096 work tokens in 56.28 seconds.
+      <a href="video/pvc.mp4?v=10#t=136">See the library at 2:16</a> ·
+      <a href="video/pvc.mp4?v=10#t=155">Watch the results at 2:35</a> ·
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/stitching/README.md">Check all six replies</a>.
       Remote compilation and stitching are experimental and outside this release.</li>
     </ul>
   </section>
@@ -200,7 +200,7 @@
         <p>PVC builds the page one small chunk at a time. It saves each chunk’s attention
         data and clears the live attention cache for the next chunk. The model can still
         use earlier chunks without encoding them again.
-        <a href="video/pvc.mp4?v=9#t=146">Watch the animation at 2:26</a>.</p>
+        <a href="video/pvc.mp4?v=10#t=194">Watch the animation at 3:14</a>.</p>
       </article>
 
       <article class="card">
@@ -233,7 +233,7 @@
       still writing at 16.8 tok/s (its final tracked segment ran 2h 43m).</li>
       <li><strong>The gates passed.</strong> At the final fix round the checker passed 400/400
       train and 40/40 held documents, and the tests passed 18/18.</li>
-      <li><a href="#video">Watch the recall test in the walkthrough</a>.</li>
+      <li><a href="video/pvc.mp4?v=10#t=94">See the recall result at 1:34</a>.</li>
     </ul>
   </section>
 
@@ -275,10 +275,10 @@ python3 tools/session_example.py recall</code></pre>
     <h2 class="big">A page about a million tokens deep.</h2>
     <p class="lead">Through PVC, with a native context window of 262,144 tokens, the session held
     a page of about one million tokens (1,000,041 cells), and a code planted 990,000 tokens
-    back came back exactly: <code>FROST-DINGO-2236</code>. That is about 3.8 times past the
+    back came back exactly: <code>FROST-DINGO-2236</code>. That is about 3.8 times the
     native context window.</p>
-    <p class="step-note">Wider recall batteries at that depth were mixed: the k4v4 store
-    scored 6/6 at 262,144, 6/7 at 400,000 and 4/7 at 600,000.</p>
+    <p class="step-note">In a <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/july-990k/README.md">separate July test</a>,
+    the k4v4 store scored 6/6 at 262,144 tokens, 6/7 at 400,000 and 4/7 at 600,000.</p>
   </section>
 
   <!-- ============ MORE MEASUREMENTS ============ -->
@@ -362,7 +362,7 @@ python3 tools/session_example.py recall</code></pre>
   </div>
   <div class="foot-col">
     <h3>Video</h3>
-    <p><a href="#video">Watch the PVC walkthrough (6:33)</a></p>
+    <p><a href="#video">Watch the PVC walkthrough (4:12)</a></p>
   </div>
 </footer>
 
