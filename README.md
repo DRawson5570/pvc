@@ -3,7 +3,10 @@
 PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
 It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
 
-▶ **Video:** [PVC in 2 minutes 51 seconds](https://www.youtube.com/watch?v=Y7fLwZ-KSYo), what it does and how to try it.
+PVC compiles the conversation into a page. On the next turn, the model can consult the matching history without compiling it all over again.
+In our 200,000-token test on an RTX 3080, the first answer started after **28 minutes**. The follow-up started after **26 seconds**. PVC reused 197,956 tokens, compiled 578 more and processed a 2,044-token live window. [Timings](receipts/speed/README.md) · [Server log](receipts/speed/runs/final-pvc200k-ub128/200k/B/server-B1.log#L303)
+
+[Watch the overview (1:46)](https://drawson5570.github.io/pvc/#video) · [Original YouTube walkthrough (2:51)](https://www.youtube.com/watch?v=Y7fLwZ-KSYo)
 
 ## Highlights
 
