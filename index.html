@@ -37,10 +37,10 @@
   <section class="hero">
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
-      <video id="video" aria-label="PVC walkthrough, 5 minutes 37 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
-        <source src="video/pvc.mp4?v=4" type="video/mp4">
+      <video id="video" aria-label="PVC walkthrough, 6 minutes" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
+        <source src="video/pvc.mp4?v=5" type="video/mp4">
       </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=4#t=183">3:03 · One codebase, a week of questions →</a></p>
+      <p class="video-link"><a href="video/pvc.mp4?v=5#t=206">3:26 · One codebase, a week of questions →</a></p>
       <p class="sub">PVC compiles your conversation into a page. Ask a follow-up and the model
       can use the matching history without compiling it all again. In our 200,000-token
       test on an RTX 3080, the first answer started after <strong>28 minutes</strong>.
@@ -112,17 +112,23 @@
       The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
       (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build;
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">receipt</a>)</li>
+      <li><strong>Reusing the previous reply.</strong> On three Tesla M40s with 200,000 tokens of history,
+      a development build with <code>LLAMA_PVC_GEN_MANIFEST=1</code> began answering in 6.32 seconds,
+      versus 5.92 seconds for plain llama.cpp. PVC delivered 64 tokens in 9.47 seconds versus 16.09.
+      Including the save, PVC was ready for the next request at 18.82 seconds.
+      <a href="video/pvc.mp4?v=5#t=85">Watch the comparison at 1:25</a> ·
+      <a href="https://github.com/DRawson5570/pvc#reusing-the-previous-reply">Timings and logs</a></li>
       <li><strong>Short follow-ups at 300,000 tokens.</strong> In a development run on an RTX 3080
       with the page in host RAM, PVC reused 297,956 tokens. Compiling 578 more tokens
       (the 384-token reply plus a 194-token follow-up) took
       <strong>6.81 seconds</strong>. The first token arrived after 27.26 seconds.
-      <a href="video/pvc.mp4?v=4#t=64">Watch at 1:04</a> ·
+      <a href="video/pvc.mp4?v=5#t=64">Watch at 1:04</a> ·
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440">Server log</a></li>
       <li><strong>Generating 384 tokens at 300,000 tokens of history.</strong> In a separate
       development run on four Tesla M40s, generation took 22 seconds with PVC and
       84 seconds with plain llama.cpp, excluding the initial read
       (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a>).
-      At 200,000 tokens on three M40s, PVC generated 19.51 tokens/s and plain llama.cpp generated 6.21
+      On the initial 384-token answer at 200,000 tokens on three M40s, PVC generated 19.51 tokens/s and plain llama.cpp generated 6.21
       (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a>).
       Development build, earlier Q4_K_M file.</li>
       <li><strong>Far past the native window.</strong> In July, Qwen3.6-35B-A3B (huihui
@@ -196,7 +202,7 @@
         <p>PVC builds the page one small chunk at a time. It saves each chunk’s attention
         data and clears the live attention cache for the next chunk. The model can still
         use earlier chunks without encoding them again.
-        <a href="video/pvc.mp4?v=4#t=123">Watch the animation at 2:03</a>.</p>
+        <a href="video/pvc.mp4?v=5#t=146">Watch the animation at 2:26</a>.</p>
       </article>
 
       <article class="card">
@@ -343,7 +349,7 @@ python3 tools/session_example.py recall</code></pre>
   </div>
   <div class="foot-col">
     <h3>Video</h3>
-    <p><a href="#video">Watch the PVC walkthrough (5:37)</a></p>
+    <p><a href="#video">Watch the PVC walkthrough (6:00)</a></p>
   </div>
 </footer>
 
