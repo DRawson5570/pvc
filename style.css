@@ -117,38 +117,43 @@ code {
 .hero {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 56px 24px 72px;
+  padding: 36px 24px 56px;
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
-  gap: 48px;
-  align-items: center;
+  gap: 24px 48px;
+  align-items: start;
 }
+.hero-intro { grid-column: 1 / -1; }
+.hero-media { min-width: 0; }
+#video { scroll-margin-top: 76px; }
 .hero h1 {
   margin: 0 0 14px;
-  font-size: clamp(34px, 4.4vw, 54px);
+  font-size: clamp(32px, 4.4vw, 50px);
   line-height: 1.08;
   letter-spacing: -0.02em;
   font-weight: 800;
 }
 .accent { color: var(--teal); }
 .hero .sub {
-  margin: 0 0 22px;
-  font-size: 17px;
+  margin: 0;
+  font-size: 18px;
   color: var(--muted);
   max-width: 40em;
 }
 .highlights {
   margin: 0 0 26px;
-  padding: 0;
-  list-style: none;
+  padding-left: 1.15em;
+  line-height: 1.45;
 }
+.highlights li::marker { color: var(--teal); }
 .highlights li {
-  margin-bottom: 10px;
-  font-size: 15.5px;
+  margin-bottom: 12px;
+  padding-left: 4px;
+  font-size: 16px;
   color: var(--muted);
   max-width: 40em;
 }
-.highlights li strong { color: var(--fg); font-size: 16px; }
+.highlights li strong { color: var(--fg); }
 .details {
   margin: 0;
   padding: 0;
@@ -272,7 +277,7 @@ code {
 /* ---------- feature cards ---------- */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 16px;
 }
 .card {
@@ -388,7 +393,7 @@ code {
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 900px) {
-  .hero { grid-template-columns: 1fr; gap: 36px; padding-top: 40px; }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 28px; }
   .mainnav { display: none; }
   .site-header { gap: 12px; }
   .site-header .btn-small { margin-left: auto; }

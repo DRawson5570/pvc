@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PVC: Paged Virtual Context for llama.cpp</title>
 <meta name="description" content="PVC keeps a chat session's attention state on disk: every turn saved by itself, a page far larger than the live window, picked up again after a restart. A patch series for llama.cpp, MIT licensed.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=benefits">
 </head>
 <body>
 
@@ -35,23 +35,21 @@
 
   <!-- ============ HERO: first screen ============ -->
   <section class="hero">
-    <div class="hero-copy">
+    <div class="hero-intro">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
-      <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=8">
-        <source src="video/pvc.mp4?v=9" type="video/mp4">
-      </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=9#t=206">3:26 · Compile overnight, investigate at 8 a.m. →</a></p>
-      <p class="sub">Four hours into a coding job, we asked the agent to repeat its original instructions.
-      With <strong>380,575 tokens</strong> in context, it gave back <strong>all 34 lines word for word</strong>.
-      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">Read about the session</a>.</p>
-      <p>PVC saves the work of reading a long conversation. Ask another question, restart the server,
-      or prepare a codebase overnight. The model can use the saved history without compiling it all again.</p>
-      <ul class="highlights">
-        <li><strong>Compile a codebase overnight.</strong> Keep asking new questions about the same snapshot after a restart.</li>
-        <li><strong>Borrow a manual mid-chat.</strong> The lab preview shows how an agent can stitch in a page from a library.</li>
-        <li><strong>3.8× the generation speed</strong> at 300,000 tokens on four M40s in a development test.</li>
-        <li><strong>Help resist context rot.</strong> Each chunk gets a fresh working window while earlier chunks stay available.</li>
-        <li><strong>Recall at 3.8× the native window.</strong> In a separate test, Qwen3.6 retrieved a code from 990,000 tokens back.</li>
+      <p class="sub">PVC saves the work your model does as it reads, so you can reuse it later.</p>
+    </div>
+    <div class="hero-copy">
+      <ul class="highlights" aria-label="PVC benefits">
+        <li><strong><a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">3.8× faster generation at 300K tokens.</a></strong> 4.58 to 17.33 tokens/s on four Tesla M40s in a development test.</li>
+        <li><strong><a href="https://github.com/DRawson5570/pvc/blob/main/receipts/july-990k/README.md">Recall at 3.8× the native window.</a></strong> Qwen3.6 retrieved an exact code from 990,000 tokens back in a separate test.</li>
+        <li><strong><a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">Resistance to context rot.</a></strong> Qwen4 repeated a 34-line brief word for word four hours later.</li>
+        <li><strong>Persistent sessions.</strong> Resume a saved conversation after a server restart.</li>
+        <li><strong>Compile once, reuse the page.</strong> Ask new questions without a full reread.</li>
+        <li><strong>Shareable knowledge.</strong> Share a read-only snapshot across compatible sessions.</li>
+        <li><strong>Overnight compilation.</strong> Prepare a codebase for queries the next morning.</li>
+        <li><strong>Local, private and open source.</strong> Keep your data on your hardware. MIT licensed.</li>
+        <li><strong>No retraining required.</strong> Keep your existing model weights.</li>
       </ul>
       <div class="btns">
         <a class="btn btn-solid" href="https://github.com/DRawson5570/pvc">GitHub</a>
@@ -59,42 +57,32 @@
       </div>
     </div>
 
-    <aside class="bench" aria-label="Measured decode speed">
-      <p class="bench-kicker">Measured</p>
-      <h2>Decode, tokens/s</h2>
-      <div class="bench-group">
-        <p class="bench-label">Development build &middot; earlier Q4_K_M file &middot; four
-        Tesla M40 24 GB &middot; 300,000 tokens</p>
-        <div class="bar-row">
-          <span class="bar-name">plain llama.cpp</span>
-          <div class="bar-track"><div class="bar bar-plain" style="width:26.4%"></div></div>
-          <span class="bar-val">4.58 tokens/s</span>
+    <div class="hero-media">
+      <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=8">
+        <source src="video/pvc.mp4?v=9" type="video/mp4">
+      </video>
+      <p class="video-link"><a href="video/pvc.mp4?v=9">Watch the PVC walkthrough (6:33) →</a></p>
+      <aside class="bench" aria-label="Measured decode speed">
+        <p class="bench-kicker">Measured</p>
+        <h2>Decode, tokens/s</h2>
+        <div class="bench-group">
+          <p class="bench-label">Development build &middot; earlier Q4_K_M file &middot; four
+          Tesla M40 24 GB &middot; 300,000 tokens</p>
+          <div class="bar-row">
+            <span class="bar-name">plain llama.cpp</span>
+            <div class="bar-track"><div class="bar bar-plain" style="width:26.4%"></div></div>
+            <span class="bar-val">4.58 tokens/s</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-name">with PVC</span>
+            <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+            <span class="bar-val">17.33 tokens/s</span>
+          </div>
+          <p class="bench-note">
+          <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a></p>
         </div>
-        <div class="bar-row">
-          <span class="bar-name">with PVC</span>
-          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
-          <span class="bar-val">17.33 tokens/s</span>
-        </div>
-        <p class="bench-note">
-        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a></p>
-      </div>
-      <div class="bench-group">
-        <p class="bench-label">Development build &middot; Q4_K_M GGUF whose metadata names
-        Qwen4-35B-A3B &middot; three Tesla M40 24 GB &middot; 200,000 tokens</p>
-        <div class="bar-row">
-          <span class="bar-name">plain llama.cpp</span>
-          <div class="bar-track"><div class="bar bar-plain" style="width:31.8%"></div></div>
-          <span class="bar-val">6.21 tokens/s</span>
-        </div>
-        <div class="bar-row">
-          <span class="bar-name">with PVC</span>
-          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
-          <span class="bar-val">19.51 tokens/s</span>
-        </div>
-        <p class="bench-note">Everything on the GPUs, <code>-ub 128</code>.
-        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a></p>
-      </div>
-    </aside>
+      </aside>
+    </div>
   </section>
 
   <!-- ============ HIGHLIGHTS IN DETAIL ============ -->
@@ -296,9 +284,24 @@ python3 tools/session_example.py recall</code></pre>
   <!-- ============ MORE MEASUREMENTS ============ -->
   <section class="section" id="more">
     <h2 class="big">More measurements</h2>
-    <p class="lead">The same 200,000-token decode on the RTX 3080 with the official model
-    file:</p>
+    <p class="lead">Generation at 200,000 tokens on two different systems.</p>
     <div class="bench bench-narrow">
+      <div class="bench-group">
+        <p class="bench-label">Development build &middot; Q4_K_M GGUF whose metadata names
+        Qwen4-35B-A3B &middot; three Tesla M40 24 GB &middot; 200,000 tokens</p>
+        <div class="bar-row">
+          <span class="bar-name">plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:31.8%"></div></div>
+          <span class="bar-val">6.21 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">with PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">19.51 tokens/s</span>
+        </div>
+        <p class="bench-note">Everything on the GPUs, <code>-ub 128</code>.
+        <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a></p>
+      </div>
       <div class="bench-group">
         <p class="bench-label">Official ggml-org Q4_K_M &middot; RTX 3080 &middot; 200,000 tokens</p>
         <div class="bar-row">
