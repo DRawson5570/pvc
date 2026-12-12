@@ -37,21 +37,17 @@
   <section class="hero">
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
-      <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
+      <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=7">
         <source src="video/pvc.mp4?v=6" type="video/mp4">
       </video>
       <p class="video-link"><a href="video/pvc.mp4?v=6#t=206">3:26 · Compile overnight, investigate at 8 a.m. →</a></p>
-      <p class="sub">PVC compiles your conversation into a page. Ask a follow-up and the model
-      can use the matching history without compiling it all again. In our 200,000-token
-      test on an RTX 3080, the first answer started after <strong>28 minutes</strong>.
-      The follow-up started after <strong>26 seconds</strong>, including just 6.15 seconds of compilation.
-      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">See the timings</a>.</p>
-      <p>Short follow-ups can skip compilation entirely. In a separate
-      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/restore-checks/server_log_pvc_lines.txt">coding session on four M40s</a>
-      with our development build, <strong>38 of 60 follow-ups</strong> needed zero new tokens compiled.
-      The model still processed the live window.</p>
+      <p class="sub">Four hours into a coding job, we asked the agent to repeat its original instructions.
+      With <strong>380,575 tokens</strong> in context, it gave back <strong>all 34 lines word for word</strong>.
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">Read about the session</a>.</p>
+      <p>PVC saves the work of reading a long conversation. Ask another question, restart the server,
+      or prepare a codebase overnight. The model can use the saved history without compiling it all again.</p>
       <ul class="highlights">
-        <li>At <strong>380,575 tokens</strong>, the agent recited its entire 34-line brief word for word.</li>
+        <li><strong>38 of 60 follow-ups</strong> needed no new tokens compiled in one coding session.</li>
         <li><strong>Fast at 300,000 tokens:</strong> 17.33 vs 4.58 tokens/s</li>
         <li><strong>Far past the native window:</strong> exact recall 990,000 tokens back
         on a 262k-native model</li>
@@ -112,6 +108,11 @@
       The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
       (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build;
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">receipt</a>)</li>
+      <li><strong>Asking a follow-up.</strong> On an RTX 3080 with 200,000 tokens of history, the
+      follow-up started after 26 seconds, including 6.15 seconds of compilation. The first read took
+      28 minutes. <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">Timings</a>.
+      In a separate <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/restore-checks/server_log_pvc_lines.txt">coding session on four M40s</a>
+      with a development build, 38 of 60 follow-ups needed no new tokens compiled. The model still processed the live window.</li>
       <li><strong>Reusing the previous reply.</strong> On three Tesla M40s with 200,000 tokens of history,
       a development build with <code>LLAMA_PVC_GEN_MANIFEST=1</code> began answering in 6.32 seconds,
       versus 5.92 seconds for plain llama.cpp. PVC delivered 64 tokens in 9.47 seconds versus 16.09.
