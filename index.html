@@ -38,9 +38,9 @@
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
       <video id="video" aria-label="PVC walkthrough, 5 minutes 37 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
-        <source src="video/pvc.mp4?v=3" type="video/mp4">
+        <source src="video/pvc.mp4?v=4" type="video/mp4">
       </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=3#t=183">3:03 · One codebase, a week of questions →</a></p>
+      <p class="video-link"><a href="video/pvc.mp4?v=4#t=183">3:03 · One codebase, a week of questions →</a></p>
       <p class="sub">PVC compiles your conversation into a page. Ask a follow-up and the model
       can use the matching history without compiling it all again. In our 200,000-token
       test on an RTX 3080, the first answer started after <strong>28 minutes</strong>.
@@ -112,10 +112,17 @@
       The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
       (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build;
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">receipt</a>)</li>
-      <li><strong>Fast at 300,000 tokens.</strong> Decode at 300,000 tokens of history:
-      17.33 tokens/s with PVC, 4.58 without, on four Tesla M40s
+      <li><strong>Short follow-ups at 300,000 tokens.</strong> In a development run on an RTX 3080
+      with the page in host RAM, PVC reused 297,956 tokens. Compiling 578 more tokens
+      (the 384-token reply plus a 194-token follow-up) took
+      <strong>6.81 seconds</strong>. The first token arrived after 27.26 seconds.
+      <a href="video/pvc.mp4?v=4#t=64">Watch at 1:04</a> ·
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440">Server log</a></li>
+      <li><strong>Generating 384 tokens at 300,000 tokens of history.</strong> In a separate
+      development run on four Tesla M40s, generation took 22 seconds with PVC and
+      84 seconds with plain llama.cpp, excluding the initial read
       (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a>).
-      At 200,000 tokens on three M40s: 19.51 against 6.21
+      At 200,000 tokens on three M40s, PVC generated 19.51 tokens/s and plain llama.cpp generated 6.21
       (<a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/README.md">receipt</a>).
       Development build, earlier Q4_K_M file.</li>
       <li><strong>Far past the native window.</strong> In July, Qwen3.6-35B-A3B (huihui
@@ -189,7 +196,7 @@
         <p>PVC builds the page one small chunk at a time. It saves each chunk’s attention
         data and clears the live attention cache for the next chunk. The model can still
         use earlier chunks without encoding them again.
-        <a href="video/pvc.mp4?v=3#t=123">Watch the animation at 2:03</a>.</p>
+        <a href="video/pvc.mp4?v=4#t=123">Watch the animation at 2:03</a>.</p>
       </article>
 
       <article class="card">
