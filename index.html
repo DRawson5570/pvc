@@ -38,21 +38,20 @@
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
       <video id="video" aria-label="PVC walkthrough, 6 minutes 33 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg?v=8">
-        <source src="video/pvc.mp4?v=6" type="video/mp4">
+        <source src="video/pvc.mp4?v=9" type="video/mp4">
       </video>
-      <p class="video-link"><a href="video/pvc.mp4?v=6#t=206">3:26 · Compile overnight, investigate at 8 a.m. →</a></p>
+      <p class="video-link"><a href="video/pvc.mp4?v=9#t=206">3:26 · Compile overnight, investigate at 8 a.m. →</a></p>
       <p class="sub">Four hours into a coding job, we asked the agent to repeat its original instructions.
       With <strong>380,575 tokens</strong> in context, it gave back <strong>all 34 lines word for word</strong>.
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">Read about the session</a>.</p>
       <p>PVC saves the work of reading a long conversation. Ask another question, restart the server,
       or prepare a codebase overnight. The model can use the saved history without compiling it all again.</p>
       <ul class="highlights">
-        <li><strong>38 of 60 follow-ups</strong> needed no new tokens compiled in one coding session.</li>
-        <li><strong>Fast at 300,000 tokens:</strong> 17.33 vs 4.58 tokens/s</li>
-        <li><strong>Far past the native window:</strong> exact recall 990,000 tokens back
-        on a 262k-native model</li>
-        <li><strong>Saved every turn, survives restarts</strong></li>
-        <li><strong>Next, in the lab:</strong> stitching library pages in on the fly</li>
+        <li><strong>Compile a codebase overnight.</strong> Keep asking new questions about the same snapshot after a restart.</li>
+        <li><strong>Borrow a manual mid-chat.</strong> The lab preview shows how an agent can stitch in a page from a library.</li>
+        <li><strong>3.8× the generation speed</strong> at 300,000 tokens on four M40s in a development test.</li>
+        <li><strong>Help resist context rot.</strong> Each chunk gets a fresh working window while earlier chunks stay available.</li>
+        <li><strong>Recall at 3.8× the native window.</strong> In a separate test, Qwen3.6 retrieved a code from 990,000 tokens back.</li>
       </ul>
       <div class="btns">
         <a class="btn btn-solid" href="https://github.com/DRawson5570/pvc">GitHub</a>
@@ -108,22 +107,27 @@
       The session went on to 525,700 tokens and was still writing at 16.8 tokens/s.
       (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build;
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">receipt</a>)</li>
-      <li><strong>Asking a follow-up.</strong> On an RTX 3080 with 200,000 tokens of history, the
-      follow-up started after 26 seconds, including 6.15 seconds of compilation. The first read took
-      28 minutes. <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">Timings</a>.
+      <li><strong>PVC builds the page during the first read.</strong> In a
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">300,000-token test on four M40s</a>,
+      first-read times differed by just 4.7 seconds. PVC then generated the reply at 3.8× the speed of plain llama.cpp.
+      <a href="video/pvc.mp4?v=9#t=39">Watch the comparison at 0:39</a>.</li>
+      <li><strong>Asking a follow-up.</strong> On a warm follow-up at 200,000 tokens on an RTX 3080,
+      plain llama.cpp started answering in 2.38 seconds and PVC in 26.05 seconds, including 6.15 seconds of compilation.
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">Timings</a>.
       In a separate <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/restore-checks/server_log_pvc_lines.txt">coding session on four M40s</a>
-      with a development build, 38 of 60 follow-ups needed no new tokens compiled. The model still processed the live window.</li>
+      with a development build, 38 of 60 follow-ups needed no new tokens compiled. The model still processed the live window.
+      <a href="video/pvc.mp4?v=9#t=75">Watch the 60 turns at 1:15</a>.</li>
       <li><strong>Reusing the previous reply.</strong> On three Tesla M40s with 200,000 tokens of history,
       a development build with <code>LLAMA_PVC_GEN_MANIFEST=1</code> began answering in 6.32 seconds,
       versus 5.92 seconds for plain llama.cpp. PVC delivered 64 tokens in 9.47 seconds versus 16.09.
       Including the save, PVC was ready for the next request at 18.82 seconds.
-      <a href="video/pvc.mp4?v=6#t=85">Watch the comparison at 1:25</a> ·
+      <a href="video/pvc.mp4?v=9#t=85">Watch the comparison at 1:25</a> ·
       <a href="https://github.com/DRawson5570/pvc#reusing-the-previous-reply">Timings and logs</a></li>
       <li><strong>Short follow-ups at 300,000 tokens.</strong> In a development run on an RTX 3080
       with the page in host RAM, PVC reused 297,956 tokens. Compiling 578 more tokens
       (the 384-token reply plus a 194-token follow-up) took
       <strong>6.81 seconds</strong>. The first token arrived after 27.26 seconds.
-      <a href="video/pvc.mp4?v=6#t=64">Watch at 1:04</a> ·
+      <a href="video/pvc.mp4?v=9#t=64">Watch at 1:04</a> ·
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440">Server log</a></li>
       <li><strong>Generating 384 tokens at 300,000 tokens of history.</strong> In a separate
       development run on four Tesla M40s, generation took 22 seconds with PVC and
@@ -143,10 +147,10 @@
       session up from its page (<a href="#get-started">example</a>).</li>
       <li><strong>Compile the deployed commit overnight.</strong> A customer reports two charges for one order.
       The engineer on call can ask which parts of checkout retry a payment. The next shift can query
-      the same read-only snapshot. <a href="video/pvc.mp4?v=6#t=206">See the example at 3:26</a>.</li>
+      the same read-only snapshot. <a href="video/pvc.mp4?v=9#t=206">See the example at 3:26</a>.</li>
       <li><strong>Lab preview.</strong> What if the agent could bring the right version of the
-      payment manual into that same chat? <a href="video/pvc.mp4?v=6#t=290">See the library at 4:50</a>
-      and <a href="video/pvc.mp4?v=6#t=315">the stitching tests at 5:15</a>.
+      payment manual into that same chat? <a href="video/pvc.mp4?v=9#t=290">See the library at 4:50</a>
+      and <a href="video/pvc.mp4?v=9#t=315">the stitching tests at 5:15</a>.
       Remote compilation and stitching are experimental and outside this release.</li>
     </ul>
   </section>
@@ -208,7 +212,7 @@
         <p>PVC builds the page one small chunk at a time. It saves each chunk’s attention
         data and clears the live attention cache for the next chunk. The model can still
         use earlier chunks without encoding them again.
-        <a href="video/pvc.mp4?v=6#t=146">Watch the animation at 2:26</a>.</p>
+        <a href="video/pvc.mp4?v=9#t=146">Watch the animation at 2:26</a>.</p>
       </article>
 
       <article class="card">
