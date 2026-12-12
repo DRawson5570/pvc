@@ -3,10 +3,9 @@
 PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
 It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
 
-PVC compiles the conversation into a page. On the next turn, the model can consult the matching history without compiling it all over again.
-In our 200,000-token test on an RTX 3080, the first answer started after **28 minutes**. The follow-up started after **26 seconds**. PVC reused 197,956 tokens, compiled 578 more and processed a 2,044-token live window. [Timings](receipts/speed/README.md) · [Server log](receipts/speed/runs/final-pvc200k-ub128/200k/B/server-B1.log#L303)
+Four hours into a coding job, we asked the agent to repeat its original instructions. With **380,575 tokens** in context, it reproduced **all 34 lines word for word**. [Read about the session](receipts/agent-session/README.md).
 
-Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window.
+PVC compiles the conversation into a page. Your next question can use the matching history without compiling it all again. You can even schedule a codebase snapshot overnight so the first engineer on call can start with a question.
 
 [Watch the PVC walkthrough (6:33)](https://drawson5570.github.io/pvc/#video)
 
@@ -26,6 +25,12 @@ The [lab preview at 4:50](https://drawson5570.github.io/pvc/video/pvc.mp4?v=6#t=
 - **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
 - **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
 - **In the lab, not in this release:** [background compilation and stitching](#future-work) for large documents.
+
+## What a follow-up costs
+
+In our 200,000-token test on an RTX 3080, the first answer started after **28 minutes**. The follow-up started after **26 seconds**. PVC reused 197,956 tokens, compiled 578 more and processed a 2,044-token live window. [Timings](receipts/speed/README.md) · [Server log](receipts/speed/runs/final-pvc200k-ub128/200k/B/server-B1.log#L303)
+
+Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window.
 
 ## What it does
 
