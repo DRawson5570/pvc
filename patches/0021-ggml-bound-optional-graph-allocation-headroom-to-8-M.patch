@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Fri, 11 Dec 2026 20:37:03 -0500
+Subject: [PATCH 21/23] ggml: bound optional graph allocation headroom to 8 MiB
+ per tensor
+
+---
+ ggml/src/ggml-alloc.c | 39 ++++++++++++++++++++++++++++++++-------
+ 1 file changed, 32 insertions(+), 7 deletions(-)
+
+diff --git a/ggml/src/ggml-alloc.c b/ggml/src/ggml-alloc.c
+index a71838e..50d7356 100644
+--- a/ggml/src/ggml-alloc.c
++++ b/ggml/src/ggml-alloc.c
+@@ -480,6 +480,7 @@ struct node_alloc {
+ };
+ 
+ struct ggml_gallocr {
++    bool headroom;
+     ggml_backend_buffer_type_t * bufts; // [n_buffers]
+     struct vbuffer ** buffers; // [n_buffers]
+     struct ggml_dyn_tallocr ** buf_tallocs; // [n_buffers]
+@@ -499,6 +500,9 @@ ggml_gallocr_t ggml_gallocr_new_n(ggml_backend_buffer_type_t * bufts, int n_bufs
+     ggml_gallocr_t galloc = (ggml_gallocr_t)calloc(1, sizeof(struct ggml_gallocr));
+     GGML_ASSERT(galloc != NULL);
+ 
++    const char * headroom = getenv("GGML_GALLOC_HEADROOM");
++    galloc->headroom = headroom && strcmp(headroom, "2") == 0;
++
+     galloc->bufts = calloc(n_bufs, sizeof(ggml_backend_buffer_type_t));
+     GGML_ASSERT(galloc->bufts != NULL);
+ 
+@@ -596,13 +600,34 @@ static bool ggml_gallocr_is_allocated(ggml_gallocr_t galloc, struct ggml_tensor
+         || ggml_gallocr_is_own(galloc, t); // tensor will be allocated by galloc
+ }
+ 
++// Reserve a little growth between micro-batches without doubling page-sized
++// tensors. 8 MiB covers 4096 additional keys x 512 queries x sizeof(float).
++// Free, in-place reuse and size_max must all agree on the planned extent.
++// Check the actual request against size_max when reusing an existing plan.
++static size_t ggml_gallocr_plan_size(ggml_gallocr_t galloc, ggml_backend_buffer_type_t buft, const struct ggml_tensor * t) {
++    const size_t size = ggml_backend_buft_get_alloc_size(buft, t);
++    if (!galloc->headroom || size == 0) {
++        return size;
++    }
++    if (size < (1u << 20)) {
++        size_t bucket = 256;
++        while (bucket < size) {
++            bucket *= 2;
++        }
++        return 2 * bucket;
++    }
++    const size_t extra = size < (8u << 20) ? size : (8u << 20);
++    GGML_ASSERT(size <= SIZE_MAX - extra);
++    return size + extra;
++}
++
+ // free the extra space at the end if the new tensor is smaller
+ static void ggml_gallocr_free_extra_space(ggml_gallocr_t galloc, struct ggml_tensor * node, struct ggml_tensor * parent) {
+     struct hash_node * hn = ggml_gallocr_hash_get(galloc, node);
+     struct hash_node * p_hn = ggml_gallocr_hash_get(galloc, parent);
+ 
+-    size_t parent_size = ggml_backend_buft_get_alloc_size(galloc->bufts[p_hn->buffer_id], parent);
+-    size_t node_size = ggml_backend_buft_get_alloc_size(galloc->bufts[hn->buffer_id], node);
++    size_t parent_size = ggml_gallocr_plan_size(galloc, galloc->bufts[p_hn->buffer_id], parent);
++    size_t node_size = ggml_gallocr_plan_size(galloc, galloc->bufts[hn->buffer_id], node);
+ 
+     GGML_ASSERT(parent_size >= node_size);
+ 
+@@ -682,7 +707,7 @@ static void ggml_gallocr_allocate_node(ggml_gallocr_t galloc, struct ggml_tensor
+         // allocate tensor from the buffer
+         struct ggml_dyn_tallocr * alloc = galloc->buf_tallocs[buffer_id];
+         ggml_backend_buffer_type_t buft = galloc->bufts[buffer_id];
+-        size_t size = ggml_backend_buft_get_alloc_size(buft, node);
++        size_t size = ggml_gallocr_plan_size(galloc, buft, node);
+         hn->buffer_id = buffer_id;
+         hn->addr = ggml_dyn_tallocr_alloc(alloc, size, node);
+     }
+@@ -699,7 +724,7 @@ static void ggml_gallocr_free_node(ggml_gallocr_t galloc, struct ggml_tensor * n
+     int buffer_id = hn->buffer_id;
+     struct ggml_dyn_tallocr * alloc = galloc->buf_tallocs[buffer_id];
+     ggml_backend_buffer_type_t buft = galloc->bufts[buffer_id];
+-    size_t size = ggml_backend_buft_get_alloc_size(buft, node);
++    size_t size = ggml_gallocr_plan_size(galloc, buft, node);
+ 
+     AT_PRINTF("%s: freeing %s at {chunk=%d, offset=%zu} (%zu bytes) - n_free_blocks = %d\n",
+         __func__, node->name, hn->addr.chunk, hn->addr.offset, size, alloc->chunks[hn->addr.chunk]->n_free_blocks);
+@@ -865,7 +890,7 @@ static bool ggml_gallocr_reserve_n_impl(
+             struct hash_node * hn = ggml_gallocr_hash_get(galloc, node);
+             node_alloc->dst.buffer_id = hn->buffer_id;
+             node_alloc->dst.addr = hn->addr;
+-            node_alloc->dst.size_max  = ggml_backend_buft_get_alloc_size(galloc->bufts[hn->buffer_id], node);
++            node_alloc->dst.size_max  = ggml_gallocr_plan_size(galloc, galloc->bufts[hn->buffer_id], node);
+         }
+         for (int j = 0; j < GGML_MAX_SRC; j++) {
+             struct ggml_tensor * src = node->src[j];
+@@ -877,7 +902,7 @@ static bool ggml_gallocr_reserve_n_impl(
+                 struct hash_node * hn = ggml_gallocr_hash_get(galloc, src);
+                 node_alloc->src[j].buffer_id = hn->buffer_id;
+                 node_alloc->src[j].addr = hn->addr;
+-                node_alloc->src[j].size_max = ggml_backend_buft_get_alloc_size(galloc->bufts[hn->buffer_id], src);
++                node_alloc->src[j].size_max = ggml_gallocr_plan_size(galloc, galloc->bufts[hn->buffer_id], src);
+             }
+         }
+     }
+@@ -897,7 +922,7 @@ static bool ggml_gallocr_reserve_n_impl(
+         } else {
+             galloc->leaf_allocs[i].leaf.buffer_id = hn->buffer_id;
+             galloc->leaf_allocs[i].leaf.addr = hn->addr;
+-            galloc->leaf_allocs[i].leaf.size_max = ggml_backend_buft_get_alloc_size(galloc->bufts[hn->buffer_id], leaf);
++            galloc->leaf_allocs[i].leaf.size_max = ggml_gallocr_plan_size(galloc, galloc->bufts[hn->buffer_id], leaf);
+         }
+     }
+ 

@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Fri, 11 Dec 2026 20:38:06 -0500
+Subject: [PATCH 23/23] PVC: optionally save contiguous page payloads in
+ parallel on POSIX
+
+---
+ src/llama-context.cpp | 89 ++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 84 insertions(+), 5 deletions(-)
+
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 1a6e721..4693b97 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -30,6 +30,8 @@ static llama_kv_cache * pvc_get_mem_idx(llama_memory_i * memory);
+ #include <cstring>
+ #include <string>
+ #ifndef _WIN32
++#include <atomic>
++#include <thread>
+ #include <fcntl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+@@ -4153,6 +4155,53 @@ extern "C" {
+ #endif
+     }
+ 
++#ifndef _WIN32
++    // A full save has one writer per device. Only the caller writes metadata,
++    // in the usual order. Each worker owns disjoint payloads in the temp file.
++    struct pvc_save_region {
++        ggml_tensor * tensor;
++        off_t offset;
++        size_t size;
++    };
++    using pvc_save_groups = std::map<ggml_backend_dev_t, std::vector<pvc_save_region>>;
++
++    static bool pvc_write_regions(int fd, const pvc_save_groups & groups) {
++        std::atomic<bool> good{true};
++        std::vector<std::thread> workers;
++        try {
++            workers.reserve(groups.size());
++            for (const auto & group : groups) {
++                workers.emplace_back([fd, &good, regions = &group.second] {
++                    try {
++                        std::vector<uint8_t> buf;
++                        for (const auto & r : *regions) {
++                            if (!good) return;
++                            buf.resize(r.size);
++                            ggml_backend_tensor_get(r.tensor, buf.data(), 0, r.size);
++                            size_t done = 0;
++                            while (done < r.size) {
++                                const ssize_t n = pwrite(fd, buf.data() + done, r.size - done, r.offset + done);
++                                if (n < 0 && errno == EINTR) continue;
++                                if (n <= 0) {
++                                    good = false;
++                                    return;
++                                }
++                                done += (size_t) n;
++                            }
++                        }
++                    } catch (...) {
++                        good = false;
++                    }
++                });
++            }
++        } catch (...) {
++            good = false;
++        }
++        for (auto & worker : workers) worker.join();
++        return good;
++    }
++#endif
++
+     int llama_pvc_save(llama_context * ctx, const char * path) {
+         int n = ctx->pvc.n_cells;
+         if (n <= 0) return -1;
+@@ -4199,6 +4248,31 @@ extern "C" {
+         for (int i = 0; i < (int)hp.n_layer(); i++) if (!hp.is_recr(i)) al.push_back(i);
+         w32((uint32_t)al.size());
+         const int cap = ctx->pvc.capacity > 0 ? ctx->pvc.capacity : n;
++#ifndef _WIN32
++        const char * pe = getenv("LLAMA_PVC_PARALLEL_SAVE");
++        const bool parallel = pe && pe[0] == '1' && !ctx->pvc.k_q8 && !ctx->pvc.k_q4 &&
++                              !ctx->pvc.v_transposed && !ctx->pvc.v_q8 && !ctx->pvc.v_q4;
++        pvc_save_groups groups;
++#endif
++        auto write_prefix = [&](ggml_tensor * t, size_t size) {
++            if (!ok || !size) return;
++#ifndef _WIN32
++            if (parallel) {
++                const off_t offset = ftello(f);
++                if (offset < 0 || size > (uint64_t) (std::numeric_limits<off_t>::max() - offset) ||
++                        fseeko(f, (off_t) size, SEEK_CUR) != 0) {
++                    ok = false;
++                    return;
++                }
++                const auto buft = ggml_backend_buffer_get_type(t->buffer);
++                groups[ggml_backend_buft_get_device(buft)].push_back({t, offset, size});
++                return;
++            }
++#endif
++            std::vector<uint8_t> b(size);
++            ggml_backend_tensor_get(t, b.data(), 0, size);
++            ok = fwrite(b.data(), 1, size, f) == size;
++        };
+         // Sizes as the WRITER computed them, kept for the readback guard below.
+         std::vector<std::pair<uint64_t,uint64_t>> wrote; wrote.reserve(al.size());
+         std::vector<uint64_t> wrote_i; wrote_i.reserve(al.size());
+@@ -4210,7 +4284,7 @@ extern "C" {
+             // the first n cells are a contiguous byte prefix — save directly.
+             size_t ksz = kt ? (ggml_nbytes(kt)/cap)*(size_t)n : 0;
+             w32((uint32_t)il); w64((uint64_t)ksz);
+-            if (ok && ksz) { std::vector<uint8_t> b(ksz); ggml_backend_tensor_get(kt,b.data(),0,ksz); ok = ok && fwrite(b.data(),1,ksz,f)==ksz; }
++            write_prefix(kt, ksz);
+             // V: channel-inner (v2) saves the n-cell prefix directly. Cells-inner
+             // (v3) must gather the first n cells of EACH channel — capacity
+             // padding sits at each channel's tail, so n cells are not a global
+@@ -4220,8 +4294,6 @@ extern "C" {
+             if (vt) {
+                 if (!ctx->pvc.v_transposed) {
+                     vsz = (ggml_nbytes(vt)/cap)*(size_t)n;
+-                    vb.resize(vsz);
+-                    if (vsz) ggml_backend_tensor_get(vt, vb.data(), 0, vsz);
+                 } else if (!ctx->pvc.v_q8 && !ctx->pvc.v_q4) {
+                     const size_t es = ggml_type_size(vt->type);
+                     const size_t nchan = (size_t)vt->ne[1]*(size_t)vt->ne[2]; // hd_v*nh
+@@ -4256,14 +4328,18 @@ extern "C" {
+                 }
+             }
+             w64((uint64_t)vsz);
+-            if (ok && vsz) ok = ok && fwrite(vb.data(),1,vsz,f)==vsz;
++            if (ctx->pvc.v_transposed) {
++                if (ok && vsz) ok = fwrite(vb.data(), 1, vsz, f) == vsz;
++            } else {
++                write_prefix(vt, vsz);
++            }
+             if (!ok) break;
+             wrote.emplace_back((uint64_t)ksz, (uint64_t)vsz);
+             if (has_idx) {
+                 // I is [idx_dim, cells] (cells outermost): the first n cells are a contiguous prefix
+                 size_t isz = it ? (ggml_nbytes(it)/cap)*(size_t)n : 0;
+                 w64((uint64_t)isz);
+-                if (ok && isz) { std::vector<uint8_t> b(isz); ggml_backend_tensor_get(it,b.data(),0,isz); ok = ok && fwrite(b.data(),1,isz,f)==isz; }
++                write_prefix(it, isz);
+                 if (!ok) break;
+                 wrote_i.push_back((uint64_t)isz);
+             }
+@@ -4277,6 +4353,9 @@ extern "C" {
+         if (ok) {
+             ok = fflush(f) == 0;
+ #ifndef _WIN32
++            // Flush headers and SSM before positional writes. All payloads
++            // must finish before the existing fsync and readback guard.
++            if (ok && !groups.empty()) ok = pvc_write_regions(fileno(f), groups);
+             if (ok) ok = fsync(fileno(f)) == 0;
+ #endif
+         }

@@ -1,8 +1,15 @@
 # Which binary ran each measurement
 
-## The final patches
+## December 11 compile update
 
-`tools/materialize.sh` applies the 18 patches in `patches/` to llama.cpp `cc83d7b4824f73cfdda4dfbb47ee39804f71b328`.
+Applying 0001–0023 to the same pin gives tree `ab7f2b87af392ab25e7fbeba4bf2b3f55c54e70a`.
+See [compile-speed](compile-speed/README.md) for CPU binary hashes, CUDA compilation checks
+and the separate development GPU measurements. References to the final patches below
+describe the earlier 18-patch review.
+
+## The original post-review patches
+
+The post-review version of `tools/materialize.sh` applied the 18 patches in `patches/` to llama.cpp `cc83d7b4824f73cfdda4dfbb47ee39804f71b328`.
 The result is commit `a389fe44` with tree `a4f37fc3f12c4a20193269b70d2ade953736dbb6`
 ([post-review/builds/materialize.log](post-review/builds/materialize.log)). Anyone who runs `materialize.sh` on these
 patches gets the same tree id.

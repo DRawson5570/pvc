@@ -8,6 +8,7 @@ It lets a chat session keep its attention state on disk and pick it up again aft
 ## Highlights
 
 - **Context that doesn't rot.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
+- **2.57× faster prompt compilation on a large page.** With 485,129 cells already saved, compiling 10,000 more tokens took 198.11 seconds, down from 509.17. The page and all four sidecars matched byte for byte. One paired development run on four Tesla M40s, Qwen4-35B-A3B Q8_0. [Measurements and limits](receipts/compile-speed/README.md)
 - **Fast at 300,000 tokens.** Decode at 300,000 tokens of history: **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
 - **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
 - **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
@@ -51,6 +52,11 @@ The patches in [patches/](patches/) apply in order to one upstream commit, pinne
 | 0009-0011 | CUDA kernels for long pages, written for the Tesla M40 (by Astra). They have no switch: they run on any NVIDIA GPU when their narrow shape conditions match (see [docs/SWITCHES.md](docs/SWITCHES.md#default-on-items-to-review)). Their outputs were byte-identical to the stock kernels in op tests on a Tesla M40 (sm_52); other GPUs were not tested |
 | 0012-0017 | Tesla M40 mat-vec and fusion work, mostly behind switches |
 | 0018 | Keeps session files inside the page store: plain session ids only, and `/pvc/save` and `/pvc/load` take a name, not a path |
+| 0019 | Skip fully masked Flash Attention tiles during four-query prefill at head size 256 on long inputs |
+| 0020 | Opt into Maxwell MoE matrix multiplication and CUDA segmented radix sort independently |
+| 0021 | Allow graph allocations to grow between microbatches, with up to 8 MiB of padding per tensor when enabled |
+| 0022 | Clear new page buffers on their backend before restoring earlier cells |
+| 0023 | Optionally save contiguous page data in parallel across devices on POSIX |
 
 Every switch is documented in [docs/SWITCHES.md](docs/SWITCHES.md).
 Patches 0004 and 0005 are large (about 5,900 and 2,900 lines); they were not split, because the parts depend on each other and splitting them by hand would need each step rebuilt and retested.
@@ -151,7 +157,9 @@ Keep one parallel slot (`-np 1`). Read [LIMITATIONS.md](LIMITATIONS.md) before y
 
 All numbers below come from files in [receipts/](receipts/). [receipts/BUILDS.md](receipts/BUILDS.md) names the binary behind each run.
 
-The GPU, Tesla M40 and earlier CPU rows ran the release build made just before a last post-review check. That check led to four small fixes in the `/pvc` routes and in how a failed end-of-turn capture is logged, and to one unused export being removed. The final patches were verified on a CPU-only build only; the CUDA build was compiled but not run on a GPU ([receipts/post-review/](receipts/post-review/README.md)).
+[Compile and save checks for patches 0019–0023](receipts/compile-speed/README.md) cover a CPU server, allocator boundaries and CUDA compilation for sm_52 and sm_86. The GPU timings in that report come from development builds. The earlier results below describe the series through patch 0018.
+
+The GPU, Tesla M40 and earlier CPU rows ran the release build made just before a last post-review check. That check led to four small fixes in the `/pvc` routes and in how a failed end-of-turn capture is logged, and to one unused export being removed. The 18 post-review patches were verified on a CPU-only build only; the CUDA build was compiled but not run on a GPU ([receipts/post-review/](receipts/post-review/README.md)).
 
 Two model files were used:
 

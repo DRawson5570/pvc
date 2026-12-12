@@ -8,6 +8,7 @@ otherwise unchanged.
 
 | Folder | What it backs |
 |---|---|
+| [compile-speed/](compile-speed/README.md) | December 11 M40 development measurements and separate checks of the 23-patch public tree |
 | `stranger-pass/` | A fresh clone built and run exactly as the README says |
 | `official-model/` | The official ggml-org Q4_K_M: download hashes against the Hugging Face API, GGUF metadata, the README example and a 50,000-token recall run on an RTX 3080 |
 | `functional/` | Release-build runs on one Tesla M40: restart and recall, the nine-switch M40 profile, backend op tests |

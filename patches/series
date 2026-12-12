@@ -16,3 +16,8 @@
 0016-CUDA-fused-hyper-connection-and-gate-kernels-when-as.patch
 0017-CUDA-ILP-and-multi-row-float-mat-vec-when-asked.patch
 0018-PVC-keep-session-files-inside-LLAMA_PVC_DIR.patch
+0019-cuda-skip-fully-masked-256-wide-QSA-tiles-during-fou.patch
+0020-cuda-allow-Maxwell-MoE-MMQ-and-segmented-radix-sort-.patch
+0021-ggml-bound-optional-graph-allocation-headroom-to-8-M.patch
+0022-PVC-zero-new-page-buffers-on-their-backend-before-re.patch
+0023-PVC-optionally-save-contiguous-page-payloads-in-para.patch

@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Fri, 11 Dec 2026 20:36:43 -0500
+Subject: [PATCH 20/23] cuda: allow Maxwell MoE MMQ and segmented radix sort by
+ request
+
+---
+ ggml/src/ggml-cuda/argsort.cu | 19 +++++++++++++------
+ ggml/src/ggml-cuda/mmq.cu     |  9 +++++++--
+ 2 files changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/ggml/src/ggml-cuda/argsort.cu b/ggml/src/ggml-cuda/argsort.cu
+index fa06935..dd051f2 100644
+--- a/ggml/src/ggml-cuda/argsort.cu
++++ b/ggml/src/ggml-cuda/argsort.cu
+@@ -2,6 +2,7 @@
+ 
+ #ifdef GGML_CUDA_USE_CUB
+ #    include <cub/cub.cuh>
++#    include <cstdlib>
+ #    if (CCCL_MAJOR_VERSION >= 3 && CCCL_MINOR_VERSION >= 1)
+ #        define STRIDED_ITERATOR_AVAILABLE
+ #        include <cuda/iterator>
+@@ -72,14 +73,20 @@ void argsort_f32_i32_cuda_cub(ggml_cuda_pool & pool,
+ 
+     size_t temp_storage_bytes = 0;
+ 
+-    bool is_capturing = false;
++    // DeviceSegmentedSort can wait for a device-to-host copy on every top-k.
++    // Keep the scratch query and the actual sort on the same path.
++    static const bool prefer_radix = [] {
++        const char * e = std::getenv("GGML_CUDA_SEGSORT_RADIX");
++        return e && e[0] == '1';
++    }();
++    bool use_radix = prefer_radix;
+ #ifdef USE_CUDA_GRAPH
+     // Currently (confirmed for CCCL <= 3.2) DeviceSegmentedSort does not support stream capture, while DeviceSegmentedRadixSort does.
+     // See https://github.com/NVIDIA/cccl/issues/5661#issuecomment-3229037149
+     // TODO: constrain this to the CCCL versions that have this issue once it's resolved in a future CCCL release.
+     cudaStreamCaptureStatus capture_status;
+     CUDA_CHECK(cudaStreamIsCapturing(stream, &capture_status));
+-    is_capturing = (capture_status != cudaStreamCaptureStatusNone);
++    use_radix = prefer_radix || (capture_status != cudaStreamCaptureStatusNone);
+ #endif  // USE_CUDA_GRAPH
+ 
+     if (order == GGML_SORT_ORDER_ASC) {
+@@ -87,7 +94,7 @@ void argsort_f32_i32_cuda_cub(ggml_cuda_pool & pool,
+             CUDA_CHECK(DeviceRadixSort::SortPairs(nullptr, temp_storage_bytes, x, temp_keys,
+                                                   temp_indices, dst,  // values (indices)
+                                                   ncols, 0, sizeof(float) * 8, stream));
+-        } else if (is_capturing) {
++        } else if (use_radix) {
+             CUDA_CHECK(DeviceSegmentedRadixSort::SortPairs(
+                 nullptr, temp_storage_bytes, x, temp_keys,
+                 temp_indices, dst,                                  // values (indices)
+@@ -106,7 +113,7 @@ void argsort_f32_i32_cuda_cub(ggml_cuda_pool & pool,
+                                                             temp_keys,
+                                                             temp_indices, dst,  // values (indices)
+                                                             ncols, 0, sizeof(float) * 8, stream));
+-        } else if (is_capturing) {
++        } else if (use_radix) {
+             CUDA_CHECK(DeviceSegmentedRadixSort::SortPairsDescending(
+                 nullptr, temp_storage_bytes, x, temp_keys, temp_indices, dst, ncols * nrows, nrows,
+                 offset_iterator, offset_iterator + 1, 0, sizeof(float) * 8, stream));
+@@ -126,7 +133,7 @@ void argsort_f32_i32_cuda_cub(ggml_cuda_pool & pool,
+                                                   temp_keys,
+                                                   temp_indices, dst,  // values (indices)
+                                                   ncols, 0, sizeof(float) * 8, stream));
+-        } else if (is_capturing) {
++        } else if (use_radix) {
+             CUDA_CHECK(DeviceSegmentedRadixSort::SortPairs(d_temp_storage, temp_storage_bytes, x, temp_keys,
+                                                            temp_indices, dst, ncols * nrows, nrows, offset_iterator,
+                                                            offset_iterator + 1, 0, sizeof(float) * 8, stream));
+@@ -141,7 +148,7 @@ void argsort_f32_i32_cuda_cub(ggml_cuda_pool & pool,
+                                                             temp_keys,
+                                                             temp_indices, dst,  // values (indices)
+                                                             ncols, 0, sizeof(float) * 8, stream));
+-        } else if (is_capturing) {
++        } else if (use_radix) {
+             CUDA_CHECK(DeviceSegmentedRadixSort::SortPairsDescending(
+                 d_temp_storage, temp_storage_bytes, x, temp_keys, temp_indices, dst, ncols * nrows, nrows,
+                 offset_iterator, offset_iterator + 1, 0, sizeof(float) * 8, stream));
+diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
+index 7fb4401..4831d76 100644
+--- a/ggml/src/ggml-cuda/mmq.cu
++++ b/ggml/src/ggml-cuda/mmq.cu
+@@ -4,6 +4,7 @@
+ #include "mmid.cuh"
+ 
+ #include <cstdint>
++#include <cstdlib>
+ 
+ static void ggml_cuda_mul_mat_q_switch_type(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
+     switch (args.type_x) {
+@@ -315,8 +316,12 @@ bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t
+ 
+     if (ggml_cuda_highest_compiled_arch(cc) < GGML_CUDA_CC_DP4A) {
+         // for MoE, mmq is faster even without native dp4a
+-        // TODO: check if cards older than pascal might benefit from this as well
+-        return cc >= GGML_CUDA_CC_PASCAL && n_experts > 0;
++        // On Maxwell, avoid the host synchronization in the MoE cuBLAS fallback.
++        static const bool maxwell_moe = [] {
++            const char * e = std::getenv("GGML_CUDA_MMQ_MAXWELL_MOE");
++            return e && e[0] == '1';
++        }();
++        return (cc >= GGML_CUDA_CC_PASCAL || (maxwell_moe && cc >= 500)) && n_experts > 0;
+     }
+ 
+ #ifdef GGML_CUDA_FORCE_MMQ

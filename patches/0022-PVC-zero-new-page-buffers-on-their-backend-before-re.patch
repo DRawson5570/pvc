@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Astra <>
+Date: Fri, 11 Dec 2026 20:37:28 -0500
+Subject: [PATCH 22/23] PVC: zero new page buffers on their backend before
+ restoring prior cells
+
+---
+ src/llama-context.cpp | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index b308983..1a6e721 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -6811,8 +6811,9 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+             if (!pvc.bufs[g]) {
+                 return alloc_failed(g, alloc_cells);
+             }
+-            if (kt) { size_t kz = ggml_nbytes(kt); std::vector<uint8_t> z(kz, 0); ggml_backend_tensor_set(kt, z.data(), 0, kz); }
+-            if (vt) { size_t vz = ggml_nbytes(vt); std::vector<uint8_t> z(vz, 0); ggml_backend_tensor_set(vt, z.data(), 0, vz); }
++            // Only this layer's new page tensors live here. Clear them on
++            // their backend before restoring any existing cells on growth.
++            ggml_backend_buffer_clear(pvc.bufs[g].get(), 0);
+             // Restore prior content on grow: the saved buffers were taken
+             // before the realloc and hold the OLD tensor bytes. K is cells-
+             // outer and the V store is channel-inner [hd, nh, cells], so the
+@@ -6972,11 +6973,9 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+             if (!pvc.bufs[g]) {
+                 return alloc_failed(g, alloc_cells);
+             }
+-            if (kt) { size_t kz = ggml_nbytes(kt); std::vector<uint8_t> z(kz, 0); ggml_backend_tensor_set(kt, z.data(), 0, kz); }
+-            if (vt) { size_t vz = ggml_nbytes(vt); std::vector<uint8_t> z(vz, 0); ggml_backend_tensor_set(vt, z.data(), 0, vz); }
+-            if (ggml_tensor * vtail = (g < (int)pvc.v_tail_tensors.size() ? pvc.v_tail_tensors[g] : nullptr)) { // quantized-V fp16 tail
+-                size_t tz = ggml_nbytes(vtail); std::vector<uint8_t> z(tz, 0); ggml_backend_tensor_set(vtail, z.data(), 0, tz);
+-            }
++            // Only this layer's new page tensors live here. Clear them on
++            // their backend before restoring any existing cells on growth.
++            ggml_backend_buffer_clear(pvc.bufs[g].get(), 0);
+             // Restore prior content into the freshly (re)allocated tensor tail-0
+             // region. old_*_buf holds the previous tensor's bytes for cells
+             // [0, old_cells); copy verbatim (per-cell stride is unchanged since

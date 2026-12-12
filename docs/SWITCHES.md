@@ -3,7 +3,7 @@
 This file lists every environment variable that the patch series reads, plus the
 PVC fields the server accepts in a request body and the `/pvc/*` HTTP endpoints.
 
-Scope: the series is 18 commits on top of upstream llama.cpp. All 43 variables
+Scope: the series is 23 commits on top of upstream llama.cpp. All 47 variables
 below are new in the series. None of them is read by the upstream base tree.
 The series reads every one of them with plain `getenv`.
 
@@ -56,6 +56,15 @@ same tree where only that patch is reverted, on a Tesla M40 (sm_52). No other GP
 | 0010 tile flash attention | Head size 256, a single query, at least 32,768 key positions, with a mask, in the tile kernel. Tiles where every position is masked are skipped. | [0010-fattn-tile-masked.txt](../receipts/op-identity/0010-fattn-tile-masked.txt): 45 cases (32,512 to 306,432 key positions, several head ratios, nine mask patterns from all visible to all masked), output hashes SAME. |
 | 0011 top-k | CUDA builds that use CUB where CUB's own top-k is not available: one row, k = 2,051, width at least 131,072 and divisible by 8. | [0011-topk.txt](../receipts/op-identity/0011-topk.txt): 48 cases (widths 131,072 to 1,048,576 plus the fallback shapes, six score patterns including ties, signed zeros and all negative infinity), ranked ids SAME. |
 
+Patch 0019 also runs automatically in the tile kernel with a mask, at least
+32,768 keys, 256-wide keys and values, four query columns and eight heads per
+group. It skips a full tile only if every key for every real query in it is
+masked with negative infinity. It leaves the sparse indexer and visible tiles
+alone. See the [M40 prefill comparison](../receipts/compile-speed/README.md).
+
+Patch 0022 clears newly allocated PVC buffers through their backend. On CUDA
+this initializes them directly on the GPU. Growth still restores old cells.
+
 **Behaviour with no switch set**
 
 - PVC is off unless `LLAMA_PVC_DIR` is set and not empty. There is no default
@@ -103,10 +112,21 @@ same tree where only that patch is reverted, on a Tesla M40 (sm_52). No other GP
 
 ---
 
+## Graph allocator (ggml)
+
+`GGML_GALLOC_HEADROOM=2` enables bounded padding at graph allocator creation.
+Every other value leaves the original exact-size plan in place. Nonempty tensors
+below 1 MiB get twice the next power of two, with a minimum bucket of 256 bytes.
+Larger tensors get their own size in extra bytes up to 8 MiB per tensor.
+The limit applies to padding only. Actual sizes still determine when to replan.
+This setting and both CUDA switches in patch 0020 can affect non-PVC graphs.
+
 ## CUDA kernel switches (ggml)
 
 | Name | Default | Read at | Class | What it does |
 |---|---|---|---|---|
+| `GGML_CUDA_MMQ_MAXWELL_MOE` | off ("1" only) | first eligible MMQ check | performance opt-in | Allows Maxwell GPUs to use quantized matrix multiplication for mixture-of-experts layers without native DP4A. ggml/src/ggml-cuda/mmq.cu |
+| `GGML_CUDA_SEGSORT_RADIX` | off ("1" only) | first CUB argsort | performance opt-in | Uses segmented radix sort for multi-row sorts to avoid a host wait. Graph capture already selects this path. Check tied scores and recall on your workload before deployment. ggml/src/ggml-cuda/argsort.cu |
 | `GGML_CUDA_GRAPHS_BELOW_AMPERE` | off (not "0") | first graph setup on a GPU below compute capability 7.0 | performance opt-in | Keeps CUDA graph capture and replay on for GPUs that upstream excludes. In this tree the cut-off is Volta (cc < 7.0), even though the name says Ampere. ggml/src/ggml-cuda/ggml-cuda.cu |
 | `GGML_CUDA_MMVDQ` | off (atoi != 0) | first quantized mat-vec dispatch | performance opt-in, **not bit-identical** | Uses a mat-vec kernel that unpacks the weights to float, for GPUs without DP4A (cc < 6.1), batch 1, 256-aligned rows, Q3_K/Q4_K/Q6_K/IQ1_S weights. The relative L2 difference from the stock quantized mat-vec is about 4e-3 (3.4e-3 to 1.1e-2 over 28 cases, largest on IQ1_S). See the M40 profile section. ggml/src/ggml-cuda/mmvdq.cu |
 | `GGML_CUDA_MMVDQ_NRPB` | built-in (4, or 8 for IQ1_S, halved to fit) | every mmvdq launch (not cached) | performance tuning | Rows per block for mmvdq. Accepts 1, 2, 4 or 8 when it divides the row count. Other values are ignored. ggml/src/ggml-cuda/mmvdq.cu |
@@ -133,6 +153,7 @@ page only when `LLAMA_PVC_DIR` is set.
 
 | Name | Default | Read at | Class | What it does |
 |---|---|---|---|---|
+| `LLAMA_PVC_PARALLEL_SAVE` | off ("1" only) | each full save | performance opt-in | On POSIX, write contiguous, unquantized K/V and indexer payloads with one worker per device. Each worker can stage one tensor in host memory. Windows, quantized or transposed layouts and delta saves retain their existing paths. src/llama-context.cpp |
 | `LLAMA_PVC_PREALLOC_CELLS` | 0 = size from free VRAM (atoi > 0) | first page allocation | user setting | Fixed page capacity in cells. It replaces the VRAM-based size, and that capacity is the page's bound for eviction. If the page store cannot be allocated, capture returns -1, the page is cleared and the error log names this variable. During a chunk compile the request then fails with an error that names `LLAMA_PVC_PREALLOC_CELLS`. When a checkpoint or the capture at release cannot allocate, the page is dropped and not saved, and the server logs it. src/llama-context.cpp, tools/server/server-context.cpp |
 | `LLAMA_PVC_VRAM_HEADROOM_PCT` | 0 (atoi) | first page allocation | user setting | Percent of total VRAM to keep free when the page sizes itself from free VRAM. A fixed 256 MiB margin and the ring mask are always reserved too. src/llama-context.cpp |
 | `LLAMA_PVC_HOST_STORE` | off ("1" only) | first page allocation; first graph build with a page | experimental | Puts the page in (pinned) host memory instead of on the layer's device, and pins the page half of attention to the CPU. src/llama-context.cpp, src/llama-graph.cpp |
