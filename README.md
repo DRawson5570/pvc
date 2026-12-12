@@ -1,13 +1,21 @@
 # PVC: Paged Virtual Context for llama.cpp
 
-PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp).
-It lets a chat session keep its attention state on disk and pick it up again after the server restarts.
+PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) that saves the work your model does as it reads, so you can reuse it later.
 
-Four hours into a coding job, we asked the agent to repeat its original instructions. With **380,575 tokens** in context, it reproduced **all 34 lines word for word**. [Read about the session](receipts/agent-session/README.md).
+- **[3.8× faster generation at 300K tokens.](receipts/m40-300k/README.md)** 4.58 to 17.33 tokens/s on four Tesla M40s in a development test.
+- **[Recall at 3.8× the native window.](receipts/july-990k/README.md)** Qwen3.6 retrieved an exact code from 990,000 tokens back in a separate test.
+- **[Resistance to context rot.](receipts/agent-session/README.md)** Qwen4 repeated a 34-line brief word for word four hours later.
+- **Persistent sessions.** Resume a saved conversation after a server restart.
+- **Compile once, reuse the page.** Ask new questions without a full reread.
+- **Shareable knowledge.** Share a read-only snapshot across compatible sessions.
+- **Overnight compilation.** Prepare a codebase for queries the next morning.
+- **Local, private and open source.** Keep your data on your hardware. MIT licensed.
+- **No retraining required.** Keep your existing model weights.
 
-PVC compiles the conversation into a page. Your next question can use the matching history without compiling it all again. You can even schedule a codebase snapshot overnight so the first engineer on call can start with a question.
+[Watch the walkthrough (6:33)](https://drawson5570.github.io/pvc/#video) · [Build PVC](#build) · [Try the restart example](#run-restart-and-recall) · [Measurements](#measured)
 
-[Watch the PVC walkthrough (6:33)](https://drawson5570.github.io/pvc/#video)
+<details>
+<summary>Walkthrough chapters and test results</summary>
 
 At [0:39](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=39), compare the first read with and without PVC. PVC builds the page during that read. On [four Tesla M40s at 300,000 tokens](receipts/m40-300k/README.md), first-read times differed by just 4.7 seconds. The 3.8× speedup came during generation. Writing 384 tokens took **22 seconds with PVC and 84 seconds with plain llama.cpp**.
 
@@ -20,6 +28,8 @@ At [1:48](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=108), see [Qwen3
 At [3:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=206), a customer reports a duplicate charge. Imagine scheduling a job to compile the deployed commit overnight. The on-call engineer can ask where checkout retries a payment right away. The next shift can query the same read-only page. Check the live files before editing.
 
 The [lab preview at 4:50](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=290) shows how an agent could borrow the matching payment manual mid-chat. [At 5:15](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=315), see where stitching helped in a controlled test and where recall fell short. The remote compiler and library tools are experimental and outside this release.
+
+</details>
 
 ## Highlights
 
