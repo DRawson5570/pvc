@@ -46,6 +46,7 @@
         <li><strong><a href="https://github.com/DRawson5570/pvc/blob/main/receipts/agent-session/README.md">Resistance to context rot.</a></strong> Qwen4 repeated a 34-line brief word for word four hours later.</li>
         <li><strong>Persistent sessions.</strong> Resume a saved conversation after a server restart.</li>
         <li><strong>Compile once, reuse the page.</strong> Ask new questions without a full reread.</li>
+        <li><strong><a href="https://github.com/DRawson5570/pvc/blob/main/docs/LIBRARY.md">Stitch pages on demand.</a></strong> Combine a saved reference with a work page, ask questions and unload it. Experimental Qwen4 CLI.</li>
         <li><strong>Shareable knowledge.</strong> Share a read-only snapshot across compatible sessions.</li>
         <li><strong>Overnight compilation.</strong> Prepare a codebase for queries the next morning.</li>
         <li><strong>Local, private and open source.</strong> Keep your data on your hardware. MIT licensed.</li>
@@ -133,13 +134,15 @@
       <li><strong>Compile a codebase overnight.</strong> In the morning, several engineers can ask
       different questions about the same read-only snapshot.
       <a href="video/pvc.mp4?v=10#t=57">See reusable pages at 0:57</a>.</li>
-      <li><strong>Stitching in the lab.</strong> The model used a reference page to find the gate codes
+      <li><strong>Stitching with the public CLI.</strong> The model used a reference page to find the gate codes
       for six work orders. It got <strong>6/6 in one question per order and 6/6 in two steps</strong>.
-      The server reused 16,384 reference tokens and processed 4,096 work tokens in 56.28 seconds.
+      The public CLI reused 16,384 reference tokens and processed 4,096 work tokens in 60.06 seconds.
+      The video shows the earlier prototype run.
+      <a href="https://github.com/DRawson5570/pvc/blob/main/docs/LIBRARY.md">Try the two-page example</a> ·
       <a href="video/pvc.mp4?v=10#t=136">See the library at 2:16</a> ·
       <a href="video/pvc.mp4?v=10#t=155">Watch the results at 2:35</a> ·
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/stitching/README.md">Check all six replies</a>.
-      Remote compilation and stitching are experimental and outside this release.</li>
+      The CLI creates a separate read-only snapshot. Automatic chat attachment and remote compilation are still planned.</li>
     </ul>
   </section>
 
