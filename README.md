@@ -17,7 +17,7 @@ Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can s
 - **Fast at 300,000 tokens.** Decode at 300,000 tokens of history: **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
 - **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
 - **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
-- **In the lab, not in this release:** stitching saved library pages into a session's page on the fly.
+- **In the lab, not in this release:** [background compilation and stitching](#future-work) for large documents.
 
 ## What it does
 
@@ -195,6 +195,12 @@ Two model files were used:
 
 The two timing rows and the argsort row were recorded during development with the same kernel code.
 Long-context costs measured with the development build are in [LIMITATIONS.md](LIMITATIONS.md#costs).
+
+## Future work
+
+We want to let you send a 300,000-token document to a separate worker and keep chatting while it compiles. The worker would use the same model weights, verify the finished page and notify you when it is ready. Questions that depend on the document would wait for that notification.
+
+You could then query the document on its own or stitch it into the current conversation between turns. Before shipping this workflow, we need to validate a page that large alongside an active chat and compare recall against reading the document alone. Our lab tests have seen the model mix up which value belongs to which entry after stitching.
 
 ## License
 
