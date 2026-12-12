@@ -37,15 +37,18 @@
   <section class="hero">
     <div class="hero-copy">
       <h1><span class="accent">PVC:</span> Paged Virtual Context for llama.cpp</h1>
-      <video id="video" aria-label="PVC overview, 1 minute 46 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-short-poster.jpg?v=2">
-        <source src="video/pvc-short.mp4?v=2" type="video/mp4">
+      <video id="video" aria-label="PVC walkthrough, 5 minutes 12 seconds" class="hero-video" controls playsinline preload="metadata" poster="video/pvc-poster.jpg">
+        <source src="video/pvc.mp4" type="video/mp4">
       </video>
-      <p class="video-link"><a href="https://www.youtube.com/watch?v=Y7fLwZ-KSYo">Original YouTube walkthrough (2:51) →</a></p>
       <p class="sub">PVC compiles your conversation into a page. Ask a follow-up and the model
       can use the matching history without compiling it all again. In our 200,000-token
       test on an RTX 3080, the first answer started after <strong>28 minutes</strong>.
-      The follow-up started after <strong>26 seconds</strong>.
+      The follow-up started after <strong>26 seconds</strong>, including just 6.15 seconds of compilation.
       <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/speed/README.md">See the timings</a>.</p>
+      <p>Short follow-ups can skip compilation entirely. In a separate
+      <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/restore-checks/server_log_pvc_lines.txt">coding session on four M40s</a>
+      with our development build, <strong>38 of 60 follow-ups</strong> needed zero new tokens compiled.
+      The model still processed the live window.</p>
       <ul class="highlights">
         <li><strong>Context that doesn't rot:</strong> its 34-line brief recited word for
         word at 380,575 tokens</li>
@@ -218,7 +221,7 @@
       still writing at 16.8 tok/s (its final tracked segment ran 2h 43m).</li>
       <li><strong>The gates passed.</strong> At the final fix round the checker passed 400/400
       train and 40/40 held documents, and the tests passed 18/18.</li>
-      <li><a href="#video">Watch the recall test in the overview</a>.</li>
+      <li><a href="#video">Watch the recall test in the walkthrough</a>.</li>
     </ul>
   </section>
 
@@ -332,7 +335,7 @@ python3 tools/session_example.py recall</code></pre>
   </div>
   <div class="foot-col">
     <h3>Video</h3>
-    <p><a href="#video">Watch the PVC overview (1:46)</a></p>
+    <p><a href="#video">Watch the PVC walkthrough (5:12)</a></p>
   </div>
 </footer>
 
