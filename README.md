@@ -12,22 +12,24 @@ PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) tha
 - **Local, private and open source.** Keep your data on your hardware. MIT licensed.
 - **No retraining required.** Keep your existing model weights.
 
-[Watch the walkthrough (6:33)](https://drawson5570.github.io/pvc/#video) · [Build PVC](#build) · [Try the restart example](#run-restart-and-recall) · [Measurements](#measured)
+[Watch the walkthrough (4:12)](https://drawson5570.github.io/pvc/#video) · [Build PVC](#build) · [Try the restart example](#run-restart-and-recall) · [Measurements](#measured)
 
 <details>
-<summary>Walkthrough chapters and test results</summary>
+<summary>Video chapters</summary>
 
-At [0:39](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=39), compare the first read with and without PVC. PVC builds the page during that read. On [four Tesla M40s at 300,000 tokens](receipts/m40-300k/README.md), first-read times differed by just 4.7 seconds. The 3.8× speedup came during generation. Writing 384 tokens took **22 seconds with PVC and 84 seconds with plain llama.cpp**.
-
-At [1:04](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=64), see how little of a long conversation needs compiling on a short follow-up. In a [development run on an RTX 3080](receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440) with the page in host RAM, PVC reused 297,956 tokens. Compiling [the previous 384-token reply and a 194-token follow-up](receipts/dev-build/s/rtx3080/results_host/300k/B/warm_prompt_meta.json) took **6.81 seconds**. The [first token arrived after 27.26 seconds](receipts/dev-build/s/rtx3080/results_host/300k/B/result.json#L517-L521).
-
-At [1:25](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=85), see [how reusing the previous reply affects a 200k follow-up](#reusing-the-previous-reply).
-
-At [1:48](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=108), see [Qwen3.6 retrieve a code from 990,000 tokens back](receipts/july-990k/README.md). That’s **3.8× its native window** of 262,144 tokens. This was a separate retrieval test. At [2:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=146), see how fresh chunks help PVC resist context rot while keeping earlier material available.
-
-At [3:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=206), a customer reports a duplicate charge. Imagine scheduling a job to compile the deployed commit overnight. The on-call engineer can ask where checkout retries a payment right away. The next shift can query the same read-only page. Check the live files before editing.
-
-The [lab preview at 4:50](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=290) shows how an agent could borrow the matching payment manual mid-chat. [At 5:15](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=315), see where stitching helped in a controlled test and where recall fell short. The remote compiler and library tools are experimental and outside this release.
+- [0:00 · Faster generation at 300,000 tokens](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=0)
+- [0:20 · Read once and save the work](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=20)
+- [0:40 · Persistent sessions after a restart](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=40)
+- [0:57 · Reusable pages and shared snapshots](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=57)
+- [1:17 · Verifying 60 restores](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=77)
+- [1:34 · Long-range recall after four hours](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=94)
+- [1:55 · Beyond the native context window](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=115)
+- [2:16 · A library of prepared pages](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=136)
+- [2:35 · Latest stitching results](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=155)
+- [2:55 · How PVC stores keys and values](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=175)
+- [3:14 · Building a page one chunk at a time](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=194)
+- [3:34 · Attention across the page and live window](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=214)
+- [3:52 · Try PVC locally](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=232)
 
 </details>
 
@@ -35,16 +37,18 @@ The [lab preview at 4:50](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=
 
 - **Recalling the original brief.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
 - **2.57× faster prompt compilation on a large page.** With 485,129 cells already saved, compiling 10,000 more tokens took 198.11 seconds, down from 509.17. The page and all four sidecars matched byte for byte. One paired development run on four Tesla M40s, Qwen4-35B-A3B Q8_0. [Measurements and limits](receipts/compile-speed/README.md)
-- **Fast at 300,000 tokens.** Decode at 300,000 tokens of history: **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
-- **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8 times past its window. Wider recall batteries at depth were mixed (6/6 at 262k, 6/7 at 400k, 4/7 at 600k). ([receipt](receipts/july-990k/README.md))
+- **Fast at 300,000 tokens.** The first reads finished 4.7 seconds apart. Generating 384 tokens took 22 seconds with PVC and 84 seconds with plain llama.cpp. Decode speed reached **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
+- **Far past the native window.** In July, Qwen3.6-35B-A3B (huihui build), with a **262k native context window**, held a page of about one million tokens through PVC, and a code planted **990,000 tokens back came back exactly**: 3.8× its native window. A separate set of questions on the k4v4 store scored 6/6 at 262k, 6/7 at 400k and 4/7 at 600k. ([receipt](receipts/july-990k/README.md))
 - **Saved every turn, survives restarts.** The page is written at the end of every turn with no save calls; restart the server and the next turn picks the session up from its page ([example](#run-restart-and-recall)).
-- **In the lab, not in this release:** [background compilation and stitching](#future-work) for large documents.
+- **Stitching in the lab.** An experimental tool combined a reference page and work orders. The model found [all six codes in both lookup formats](receipts/stitching/README.md). [Plans for larger documents](#future-work)
 
 ## What a follow-up costs
 
 On a warm follow-up with 200,000 tokens of history on an RTX 3080, plain llama.cpp started answering in **2.38 seconds** and PVC in **26.05 seconds**. PVC reused 197,956 tokens, compiled 578 more and processed a 2,044-token live window. [Timings](receipts/speed/README.md) · [Server log](receipts/speed/runs/final-pvc200k-ub128/200k/B/server-B1.log#L303)
 
-Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window. [Watch the 60 turns at 1:15](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=75).
+Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window. [See the 60 restore checks at 1:17](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=77).
+
+In a [development run on an RTX 3080](receipts/dev-build/s/rtx3080/results_host/300k/B/server-B1.log#L433-L440) with the page in host RAM, PVC reused 297,956 tokens. Compiling [the previous 384-token reply and a 194-token follow-up](receipts/dev-build/s/rtx3080/results_host/300k/B/warm_prompt_meta.json) took **6.81 seconds**. The [first token arrived after 27.26 seconds](receipts/dev-build/s/rtx3080/results_host/300k/B/result.json#L517-L521).
 
 ## What it does
 
@@ -53,7 +57,7 @@ Upstream llama.cpp can already keep that state beyond one request in two ways:
 `--cache-ram` keeps recent prompt caches in host memory while the server runs, and
 `--slot-save-path` with `POST /slots/{id}?action=save` and `?action=restore` writes a slot to a file and reads it back when a client asks for it.
 
-PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 2:26](https://drawson5570.github.io/pvc/video/pvc.mp4?v=9#t=146) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
+PVC adds a page store beside the KV cache. It builds the page one small chunk at a time. It saves each chunk’s attention data to the page, then clears the live attention cache for the next chunk. The model can still attend to earlier chunks without encoding them again. On hybrid models, the recurrent state carries across chunks. [Watch how this works at 3:14](https://drawson5570.github.io/pvc/video/pvc.mp4?v=10#t=194) · [Compilation loop](patches/0005-PVC-server-sessions.patch#L2545-L2608)
 
 - Every turn is saved by itself. At the end of a turn the server copies the session's cells into the page and writes it to a file named after the session. Clients send a `session_id`; they make no save or restore calls.
 - The page does not have to fit in the live cache. The live window (`-c`) can stay a few thousand cells while the page holds the long history, in GPU memory or, much slower, in host memory.
@@ -187,7 +191,7 @@ Keep one parallel slot (`-np 1`). Read [LIMITATIONS.md](LIMITATIONS.md) before y
 
 ## Measured
 
-All numbers below come from files in [receipts/](receipts/). [receipts/BUILDS.md](receipts/BUILDS.md) names the binary behind each run.
+All numbers below come from files in [receipts/](receipts/). [receipts/BUILDS.md](receipts/BUILDS.md) names the binary behind each run. The five-fact scores include [12 correct answers the original scorer missed across six replies](receipts/recall-review.md).
 
 [Compile and save checks for patches 0019–0023](receipts/compile-speed/README.md) cover a CPU server, allocator boundaries and CUDA compilation for sm_52 and sm_86. The GPU timings in that report come from development builds. The earlier results below describe the series through patch 0018.
 
@@ -240,7 +244,7 @@ Elapsed times start when the client sends the request. The [test](receipts/dev-b
 
 We want to let you send a 300,000-token document to a separate worker and keep chatting while it compiles. The worker would use the same model weights, verify the finished page and notify you when it is ready. Questions that depend on the document would wait for that notification.
 
-You could then query the document on its own or stitch it into the current conversation between turns. Before shipping this workflow, we need to validate a page that large alongside an active chat and compare recall against reading the document alone. Our lab tests have seen the model mix up which value belongs to which entry after stitching.
+You could then query the document on its own or stitch it into the current conversation between turns. Before shipping this workflow, we need to validate a page that large alongside an active chat and compare recall against reading the document alone. In a smaller [RTX 3080 replay test](receipts/stitching/README.md), the server reused all 16,384 reference tokens and processed 4,096 work tokens in 56.28 seconds. The model recovered 6/6 codes in a single question per order and 6/6 with two questions per order. The replay tool is experimental and outside this release.
 
 ## License
 
