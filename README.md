@@ -8,7 +8,9 @@ In our 200,000-token test on an RTX 3080, the first answer started after **28 mi
 
 Compilation took **6.15 seconds** of that 26-second wait. Short follow-ups can skip compilation entirely. In a separate [coding session on four M40s](receipts/restore-checks/server_log_pvc_lines.txt) with our development build, **38 of 60 follow-ups** needed zero new tokens compiled. The model still processed the live window.
 
-[Watch the PVC walkthrough (5:12)](https://drawson5570.github.io/pvc/#video)
+[Watch the PVC walkthrough (5:37)](https://drawson5570.github.io/pvc/#video)
+
+At [3:03](https://drawson5570.github.io/pvc/video/pvc.mp4?v=2#t=183), see how to reuse a codebase snapshot throughout the week. Name the page after the Git commit and check changed files against your working tree before editing.
 
 ## Highlights
 
