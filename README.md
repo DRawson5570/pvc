@@ -2,6 +2,7 @@
 
 PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) that saves the work your model does as it reads, so you can reuse it later.
 
+- **[GPT-OSS 120B support.](receipts/gpt-oss-120b/README.md)** PVC reused all 10,233 saved cells after a restart with an 8,192-token window. Tested with MXFP4 weights and F16 KV cache.
 - **[3.8× faster generation at 300K tokens.](receipts/m40-300k/README.md)** 4.58 to 17.33 tokens/s on four Tesla M40s in a development test.
 - **[Recall at 3.8× the native window.](receipts/july-990k/README.md)** Qwen3.6 retrieved an exact code from 990,000 tokens back in a separate test.
 - **[Resistance to context rot.](receipts/agent-session/README.md)** Qwen4 repeated a 34-line brief word for word four hours later.
@@ -94,6 +95,7 @@ The patches in [patches/](patches/) apply in order to one upstream commit, pinne
 | 0021 | Allow graph allocations to grow between microbatches, with up to 8 MiB of padding per tensor when enabled |
 | 0022 | Clear new page buffers on their backend before restoring earlier cells |
 | 0023 | Optionally save contiguous page data in parallel across devices on POSIX |
+| 0024 | Reuse attention-only prefixes across the live window, count the preamble once and honor host storage on sliding-window layers |
 
 Every switch is documented in [docs/SWITCHES.md](docs/SWITCHES.md).
 Patches 0004 and 0005 are large (about 5,900 and 2,900 lines); they were not split, because the parts depend on each other and splitting them by hand would need each step rebuilt and retested.
@@ -253,7 +255,7 @@ python3 tools/pvc_library.py ask dispatch 'Which gate code does work order Junip
 python3 tools/pvc_library.py unload
 ```
 
-The experimental Linux CLI uses the existing 23-patch server and standalone Qwen4-35B indexed FP16 text pages. It supports read-only questions, saved snapshots and [overnight compilation from Git](docs/LIBRARY.md#compile-a-repository-overnight). [See the measured results](receipts/stitching/README.md).
+The experimental Linux CLI uses the PVC server and standalone Qwen4-35B indexed FP16 text pages. It supports read-only questions, saved snapshots and [overnight compilation from Git](docs/LIBRARY.md#compile-a-repository-overnight). [See the measured results](receipts/stitching/README.md).
 
 ## Future work
 

@@ -21,3 +21,4 @@
 0021-ggml-bound-optional-graph-allocation-headroom-to-8-M.patch
 0022-PVC-zero-new-page-buffers-on-their-backend-before-re.patch
 0023-PVC-optionally-save-contiguous-page-payloads-in-para.patch
+0024-PVC-reuse-attention-only-prefixes-and-count-the-seed-once.patch

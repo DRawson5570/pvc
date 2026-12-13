@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:07:28 -0500
+Subject: [PATCH] PVC: reuse attention-only prefixes and count the seed once
+
+Check saved recurrent state against the size the active model needs.
+Attention-only models expect zero bytes. Reject a record if its offset
+does not match the verified seed cover. When the preamble extends into
+the retained suffix, start the ring after the preamble.
+
+Use the same host or device placement for sliding-window and full
+attention layers when allocating PVC tensors.
+---
+ src/llama-context.cpp           | 36 ++++++++++++++++-----------------
+ tools/server/server-context.cpp | 14 ++++++++++---
+ 2 files changed, 28 insertions(+), 22 deletions(-)
+
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4693b97..3eaefdf 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -6865,6 +6865,21 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+         pvc.blk_cells      = -1;
+         pvc.capacity = alloc_cells;
+     }
++    // Use the same storage policy for both halves of an interleaved cache.
++    // Ring attention and FFN stay on their layer device.
++    const auto pvc_buffer_type = [&](int g) -> ggml_backend_buffer_type_t {
++        static const bool host_store = [] {
++            const char * e = getenv("LLAMA_PVC_HOST_STORE");
++            return e && e[0] == '1';
++        }();
++        auto * dev = model.dev_layer(g);
++        if (!host_store) {
++            return ggml_backend_dev_buffer_type(dev);
++        }
++        auto * host = ggml_backend_dev_host_buffer_type(dev);
++        return host ? host : ggml_backend_cpu_buffer_type();
++    };
++
+     // Allocate PVC tensors for ISWA SWA layers (same dims as base layers)
+     if (need_grow && attn_swa) {
+         auto & ly_swa = attn_swa->get_layers();
+@@ -6885,7 +6900,7 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+             auto * vt = ggml_new_tensor_4d(pvc.ctxs[g].get(), ref_vt, ref_hd_v, ref_nh, alloc_cells, 1);
+             vt->nb[0] = ref_es; vt->nb[1] = ref_hd_v*ref_es; vt->nb[2] = ref_nh*ref_hd_v*ref_es; vt->nb[3] = (size_t)alloc_cells*ref_nh*ref_hd_v*ref_es;
+             pvc.k_tensors[g] = kt; pvc.v_tensors[g] = vt;
+-            auto * bf = ggml_backend_dev_buffer_type(model.dev_layer(g));
++            auto * bf = pvc_buffer_type(g);
+             pvc.bufs[g].reset(ggml_backend_alloc_ctx_tensors_from_buft(pvc.ctxs[g].get(), bf));
+             if (!pvc.bufs[g]) {
+                 return alloc_failed(g, alloc_cells);
+@@ -7030,24 +7045,7 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+             pvc.k_tensors[g] = kt; pvc.v_tensors[g] = vt; pvc.i_tensors[g] = it;
+             if (g < (int) pvc.blk_tensors.size()) { pvc.blk_tensors[g] = bt; }
+ 
+-            // LLAMA_PVC_HOST_STORE=1: allocate the store in (pinned) host
+-            // memory regardless of the layer's device, decoupling store
+-            // capacity from VRAM (a CPU-offload shape). The layer's ring
+-            // attention + FFN stay on the layer's device; the no-concat
+-            // splice path scores the PVC half separately, so the scheduler
+-            // bridges the two halves with score-sized copies, not store-sized
+-            // ones. Default 0: the store follows the layer's device.
+-            static const bool host_store = [] {
+-                const char * e = getenv("LLAMA_PVC_HOST_STORE");
+-                return e && e[0] == '1';
+-            }();
+-            ggml_backend_buffer_type_t bf;
+-            if (host_store) {
+-                auto * host_bf = ggml_backend_dev_host_buffer_type(model.dev_layer(g));
+-                bf = host_bf ? host_bf : ggml_backend_cpu_buffer_type();
+-            } else {
+-                bf = ggml_backend_dev_buffer_type(model.dev_layer(g));
+-            }
++            auto * bf = pvc_buffer_type(g);
+             pvc.bufs[g].reset(ggml_backend_alloc_ctx_tensors_from_buft(pvc.ctxs[g].get(), bf));
+             if (!pvc.bufs[g]) {
+                 return alloc_failed(g, alloc_cells);
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 3d14817..58d6fe0 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -5137,8 +5137,12 @@ private:
+                                                     why = "sidecar longer than this prompt";
+                                                 } else if (L > cells_conv) {
+                                                     why = "sidecar longer than the page";
+-                                                } else if (side_ssm.empty()) {
+-                                                    why = "sidecar carries no SSM";
++                                                } else if (side_ssm.size() != llama_pvc_ssm_size(ctx_tgt)) {
++                                                    // Attention-only models have no recurrent state. A hybrid
++                                                    // must supply the full state at this exact boundary.
++                                                    why = "sidecar SSM size mismatch";
++                                                } else if (S != slot.pvc_cover) {
++                                                    why = "sidecar skip does not match the current seed cover";
+                                                 } else if (S < 0) {
+                                                     why = "sidecar skip is negative";
+                                                 } else {
+@@ -5324,8 +5328,12 @@ private:
+                                         // With the preamble kept, the conversation compiles from the
+                                         // first prompt token the base does NOT already stand for.
+                                         if (boundary == 0 && slot.pvc_base > 0 && slot.pvc_cover > 0 &&
+-                                            slot.pvc_cover < compile_tokens) {
++                                            slot.pvc_cover < total_tokens) {
++                                            // A verified cover can end inside keep_last. In that case all
++                                            // uncovered tokens fit in the ring. Never compile the seed twice.
+                                             compile_start = slot.pvc_cover;
++                                            compile_tokens = std::max(compile_tokens, compile_start);
++                                            keep_last = total_tokens - compile_tokens;
+                                             SLT_INF(slot, "PVC cover: the %d-cell base stands for the first %d prompt "
+                                                     "tokens - compiling from token %d\n",
+                                                     slot.pvc_base, slot.pvc_cover, compile_start);
