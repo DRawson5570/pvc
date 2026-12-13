@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:34:28 -0500
+Subject: [PATCH] PVC: update only captured sliding-window rows
+
+Read contiguous key runs together and update contiguous K and V rows in place. Avoid a host round trip over the entire preallocated page for every capture. Preserve zeroing when reusing a reset store.
+---
+ src/llama-context.cpp | 38 ++++++++++++++++++++------------------
+ 1 file changed, 20 insertions(+), 18 deletions(-)
+
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 3eaefdf..67158b9 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -7489,11 +7489,16 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+             size_t row_bytes_k = (size_t)kt->ne[0] * ggml_type_size(kt->type);
+             size_t ks_bytes = (size_t)nc * row_bytes_k;
+             std::vector<uint8_t> ks_buf(ks_bytes);
+-            for (int c = 0; c < nc; c++) {
+-                int sc = src_cells_swa[c];
+-                if (sc < 0) continue;
++            // Read each contiguous run separately. Ring wrap or a gap starts a new run.
++            for (int c = 0; c < nc; ) {
++                const int sc = src_cells_swa[c];
++                int run = 1;
++                while (c + run < nc && src_cells_swa[c + run] == sc + run) {
++                    ++run;
++                }
+                 ggml_backend_tensor_get(ly_swa[i].k, ks_buf.data() + (size_t)c * row_bytes_k,
+-                    (size_t)sc * row_bytes_k, row_bytes_k);
++                    (size_t)sc * row_bytes_k, (size_t)run * row_bytes_k);
++                c += run;
+             }
+             // SWA layers carry RoPE (the only RoPE'd layers in glimmer): the
+             // ring rows were rotated at positions [rope_src_start..+nc), the
+@@ -7508,14 +7513,16 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+                                   /*src_start=*/rope_src_start, /*dst_start=*/pvc_offset,
+                               /*neox=*/model.hparams.rope_type != LLAMA_ROPE_TYPE_NORM);
+             }
+-            size_t full_k_bytes = ggml_nbytes(kt);
+-            std::vector<uint8_t> kfull_buf(full_k_bytes, 0);
+-            if (pvc.n_cells > 0 && pvc.n_cells <= total_n) {
+-                ggml_backend_tensor_get(kt, kfull_buf.data(), 0, full_k_bytes);
++            // SWA keys and values both have contiguous cell rows. Preserve all
++            // other rows in place, even when the page has a large unused tail.
++            // A new allocation is already zeroed. Retain the old reset semantics
++            // when reusing storage for an empty page or a shorter replacement.
++            if (!need_grow && (pvc.n_cells <= 0 || pvc.n_cells > total_n)) {
++                ggml_backend_tensor_memset(kt, 0, 0, ggml_nbytes(kt));
++                ggml_backend_tensor_memset(vt, 0, 0, ggml_nbytes(vt));
+             }
+-            size_t kdst_off = (size_t)pvc_offset * row_bytes_k;
+-            memcpy(kfull_buf.data() + kdst_off, ks_buf.data(), ks_bytes);
+-            ggml_backend_tensor_set(kt, kfull_buf.data(), 0, full_k_bytes);
++            const size_t kdst_off = (size_t)pvc_offset * row_bytes_k;
++            ggml_backend_tensor_set(kt, ks_buf.data(), kdst_off, ks_bytes);
+             int hd_v = model.hparams.n_embd_head_v(g);
+             int nh_v = model.hparams.n_head_kv(g); if (nh_v <= 0) nh_v = 2;
+             size_t es = ggml_type_size(vt->type);
+@@ -7556,13 +7563,8 @@ int llama_context::pvc_capture_chunk(int total_n, int start, int end, int pvc_of
+                     }
+                 }
+             }
+-            size_t full_v_bytes = ggml_nbytes(vt);
+-            std::vector<uint8_t> vfull_buf(full_v_bytes, 0);
+-            if (pvc.n_cells > 0 && pvc.n_cells <= total_n) {
+-                ggml_backend_tensor_get(vt, vfull_buf.data(), 0, full_v_bytes);
+-            }
+-            memcpy(vfull_buf.data() + (size_t)pvc_offset * v_cell_elems * es, vchunk.data(), vchunk.size());
+-            ggml_backend_tensor_set(vt, vfull_buf.data(), 0, full_v_bytes);
++            const size_t vdst_off = (size_t)pvc_offset * v_cell_elems * es;
++            ggml_backend_tensor_set(vt, vchunk.data(), vdst_off, vchunk.size());
+         }
+     }
+ 

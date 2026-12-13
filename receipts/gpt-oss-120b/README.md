@@ -51,3 +51,26 @@ Both runs passed on this patch series with the following models.
 | Qwen3.5 0.8B F16 checkpoint | 20,201,472 bytes | Missing state rejected |
 
 The attention-only fixture was [stories15M-q4_0.gguf](https://huggingface.co/ggml-org/tiny-llamas/blob/main/stories15M-q4_0.gguf), SHA-256 `6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04`. The hybrid test uses synthetic token IDs and does not depend on a particular fine-tune.
+
+## Sliding-window capture
+
+A small append used to copy the entire preallocated key and value tensors for every sliding-window layer to the host and back. PVC now gathers contiguous runs of keys together and writes only the updated key and value rows. This reduces the time between the end of generation and the next request. It does not change the page format.
+
+We replayed the same two requests on a development build with GPT-OSS 120B MXFP4, four 24 GiB Tesla M40 cards, F16 keys and values, full sliding-window allocation, and 1,056,768 preallocated cells. These are single observations from the server log. Each interval starts at the end of generation and ends when the page write finishes. It includes capture and disk I/O.
+
+| Saved page | Previous | Updated |
+|---|---:|---:|
+| First turn, 108 cells | 44.10 s | 0.45 s |
+| Follow-up, 144 cells | 62.97 s | 0.14 s |
+
+The follow-up reused 76 cells and returned the exact random code. The final 10,617,576-byte page and 416-byte token record matched the previous build byte for byte. The updated server also loaded an existing 5,640-cell page and reused 5,313 cells on a longer prompt.
+
+### Repeat the CPU checks
+
+[check_swa_capture.py](../../tools/check_swa_capture.py) generates a small untrained fixture with alternating attention layers, four attention heads, and two KV heads. It checks both default and host storage. Use NumPy and the GGUF Python package from the materialized llama.cpp source tree. For example, from the repository root run
+
+```sh
+PYTHONPATH=src/llama.cpp/gguf-py python3 tools/check_swa_capture.py ./build/bin/llama-server
+```
+
+A separate synthetic configuration with two attention heads and one KV head crashed during CPU inference after a cold reload on both the original and updated builds. That configuration remains unverified.

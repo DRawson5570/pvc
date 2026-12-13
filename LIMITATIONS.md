@@ -52,3 +52,7 @@ In a separate December 9 test with the release build and the official ggml-org f
 - The text-match path (patch 0008) on a forced token re-split.
 - The M40 profile on a server with all experts on GPUs.
 - The Docker image on a GPU (it was built only).
+
+### Sliding-window test coverage
+
+The [sliding-window capture checks](receipts/gpt-oss-120b/README.md#sliding-window-capture) cover a development run on GPT-OSS 120B and a synthetic CPU fixture with two KV heads. A separate synthetic single-KV-head configuration crashed on CPU after cold reload. Avoid relying on that configuration.

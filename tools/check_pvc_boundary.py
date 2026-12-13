@@ -32,6 +32,8 @@ def server(args, root):
     command = [args.server, "-m", args.model, "--host", "127.0.0.1", "--port", str(port),
                "-np", "1", "-c", "512", "-b", "512", "-ub", "128", "-t", "4",
                "-ngl", "0", "--no-warmup", "--cache-ram", "0", "-lv", "4"]
+    if getattr(args, "swa_full", False):
+        command.extend(["--swa-full", "-fa", "on", "-ctk", "f16", "-ctv", "f16"])
     log = root / "server.log"
 
     def call(path, data=None):
@@ -120,6 +122,7 @@ if __name__ == "__main__":
     parser.add_argument("server", type=Path)
     parser.add_argument("model", type=Path)
     parser.add_argument("--host-store", action="store_true")
+    parser.add_argument("--swa-full", action="store_true", help="test full sliding-window allocation with F16 KV")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pvc-boundary-") as temp:
         folder = Path(temp)
