@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Rawson <76528995+DRawson5570@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:45:29 -0500
+Subject: [PATCH] PVC: prime samplers after prompt reuse and compilation
+
+Initialize samplers with retained tokens when PVC completes prefill.
+Otherwise prompt-dependent penalties miss that history on these paths.
+Use the normal prompt replay helper. Do not replay archived cells.
+---
+ tools/server/server-context.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 58d6fe0..3339b91 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -4916,6 +4916,8 @@ private:
+                                             slot.state = SLOT_STATE_DONE_PROMPT;
+                                             slot.stats.n_gen = 0;
+                                             slot.i_batch = batch.size() - 1;
++                                            // Prime stateful samplers with the retained prompt, as in ordinary prefill.
++                                            slot.init_sampler();
+ 
+                                             SLT_INF(slot, "PVC continued: %d cells reused (%d preamble + %d "
+                                                     "conversation), %d suffix tokens decoded "
+@@ -5579,6 +5581,8 @@ private:
+                                     slot.state = SLOT_STATE_DONE_PROMPT;
+                                     slot.stats.n_gen = 0;
+                                     slot.i_batch = batch.size() - 1;
++                                    // Prime stateful samplers with the retained prompt, as in ordinary prefill.
++                                    slot.init_sampler();
+ 
+                                     SLT_INF(slot, "PVC input compiled: %d tokens to PVC (%d cells), %d kept in cache\n",
+                                             compile_tokens, pvc_offset, keep_last);

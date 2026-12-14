@@ -96,6 +96,8 @@ The patches in [patches/](patches/) apply in order to one upstream commit, pinne
 | 0022 | Clear new page buffers on their backend before restoring earlier cells |
 | 0023 | Optionally save contiguous page data in parallel across devices on POSIX |
 | 0024 | Reuse attention-only prefixes across the live window, count the preamble once and honor host storage on sliding-window layers |
+| 0025 | Update only captured sliding-window rows in place |
+| 0026 | Initialize stateful samplers with retained prompt tokens after a PVC continuation or input compilation |
 
 Every switch is documented in [docs/SWITCHES.md](docs/SWITCHES.md).
 Patches 0004 and 0005 are large (about 5,900 and 2,900 lines); they were not split, because the parts depend on each other and splitting them by hand would need each step rebuilt and retested.

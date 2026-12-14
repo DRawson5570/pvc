@@ -56,3 +56,18 @@ In a separate December 9 test with the release build and the official ggml-org f
 ### Sliding-window test coverage
 
 The [sliding-window capture checks](receipts/gpt-oss-120b/README.md#sliding-window-capture) cover a development run on GPT-OSS 120B and a synthetic CPU fixture with two KV heads. A separate synthetic single-KV-head configuration crashed on CPU after cold reload. Avoid relying on that configuration.
+
+### Sampler history after PVC reuse
+
+The server feeds the retained text tokens to the sampler before generation.
+Tokens stored only in archived cells will be absent from repetition penalties
+and other prompt-dependent sampling state. A marker outside the retained
+window cannot activate a sampler that depends on seeing it.
+
+To check this behavior on a CPU build, run
+`python3 tools/check_pvc_sampler.py /path/to/llama-server /path/to/model.gguf`
+with a small model that supports a 512-token context and token IDs through 75.
+Repeat with `--host-store` to test host storage. The check uses a controlled
+token preference and a presence penalty on ordinary, continued and compiled
+prompts. It tests prompt history handling. It does not measure how often a
+model repeats itself in free generation.
