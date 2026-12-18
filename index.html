@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PVC: Paged Virtual Context for llama.cpp</title>
 <meta name="description" content="PVC keeps a chat session's attention state on disk: every turn saved by itself, a page far larger than the live window, picked up again after a restart. A patch series for llama.cpp, MIT licensed.">
-<link rel="stylesheet" href="style.css?v=benefits">
+<link rel="stylesheet" href="style.css?v=turbo-avg">
 </head>
 <body>
 
@@ -63,31 +63,47 @@
         <source src="video/pvc.mp4?v=10" type="video/mp4">
       </video>
       <p class="video-link"><a href="video/pvc.mp4?v=10">Watch the PVC walkthrough (4:12) →</a></p>
-      <video id="pvc-turbo" aria-label="We asked DeepSeek to speed up DeepSeek on four Tesla M40s, 9 minutes 25 seconds" class="hero-video" controls playsinline preload="none" poster="video/pvc-turbo-poster.png">
+      <video id="pvc-turbo" aria-label="We asked DeepSeek to speed up DeepSeek on four Tesla M40s, 9 minutes 25 seconds" class="hero-video" controls playsinline preload="none" poster="video/pvc-turbo-poster.png?v=avg">
         <source src="video/pvc-turbo.mp4" type="video/mp4">
         <track kind="captions" src="video/pvc-turbo.vtt" srclang="en" label="English">
         <track kind="chapters" src="video/pvc-turbo-chapters.vtt" srclang="en" label="Chapters" default>
       </video>
       <p class="video-link"><a href="video/pvc-turbo.mp4">Watch PVC Turbo on four Tesla M40s (9:25) →</a></p>
-      <aside class="bench" aria-label="Measured decode speed">
+    </div>
+    <div class="measurements" id="measured">
+      <aside class="bench" aria-label="PVC generation speed">
         <p class="bench-kicker">Measured</p>
-        <h2>Decode, tokens/s</h2>
-        <div class="bench-group">
-          <p class="bench-label">Development build &middot; earlier Q4_K_M file &middot; four
-          Tesla M40 24 GB &middot; 300,000 tokens</p>
-          <div class="bar-row">
-            <span class="bar-name">plain llama.cpp</span>
-            <div class="bar-track"><div class="bar bar-plain" style="width:26.4%"></div></div>
-            <span class="bar-val">4.58 tokens/s</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-name">with PVC</span>
-            <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
-            <span class="bar-val">17.33 tokens/s</span>
-          </div>
-          <p class="bench-note">
-          <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">receipt</a></p>
+        <h2>PVC at 300,000 tokens</h2>
+        <p class="bench-label">Development build · Q4_K_M · four 24 GB Tesla M40s</p>
+        <div class="bar-row">
+          <span class="bar-name">Plain llama.cpp</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:26.43%"></div></div>
+          <span class="bar-val">4.58 tokens/s</span>
         </div>
+        <div class="bar-row">
+          <span class="bar-name">With PVC</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <span class="bar-val">17.33 tokens/s</span>
+        </div>
+        <p class="bench-note">Both runs generated 384 tokens after reading the same 300,000-token prompt.
+          <a href="https://github.com/DRawson5570/pvc/blob/main/receipts/m40-300k/README.md">See the PVC measurements →</a></p>
+      </aside>
+      <aside class="bench" aria-label="PVC Turbo generation averages">
+        <p class="bench-kicker">Measured</p>
+        <h2>PVC Turbo on DeepSeek V4.1 Flash</h2>
+        <p class="bench-label">Development builds · IQ2_XXS · four 24 GB Tesla M40s</p>
+        <div class="bar-row">
+          <span class="bar-name">Early average</span>
+          <div class="bar-track"><div class="bar bar-plain" style="width:40.34%"></div></div>
+          <span class="bar-val">7.0 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">Turbo average</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:90.47%"></div></div>
+          <span class="bar-val">15.7 tokens/s</span>
+        </div>
+        <p class="bench-note">The early tests mixed chat (5.04) and code (8.94). Both Turbo runs used the coding task with a cold cache (15.69 and 15.67).
+          <a href="https://github.com/DRawson5570/pvc/tree/main/receipts/deepseek41">Compare matched runs →</a></p>
       </aside>
     </div>
   </section>
