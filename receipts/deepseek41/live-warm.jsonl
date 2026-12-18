@@ -1,0 +1,2 @@
+{"requested": "NORTH", "answer": "NORTH", "exit": 0, "seconds": 42.15, "inputs": [477, 4907], "reused": [454, 4893], "fresh": [23, 14]}
+{"requested": "SOUTH", "answer": "SOUTH", "exit": 0, "seconds": 16.44, "inputs": [477, 4907], "reused": [454, 4893], "fresh": [23, 14]}

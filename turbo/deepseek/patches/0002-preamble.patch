@@ -1,0 +1,92 @@
+--- a/tools/server/pvc41-store.h
++++ b/tools/server/pvc41-store.h
+@@ -42,6 +42,8 @@
+     fd root;
+     digest identity{};
+     uint32_t capacity = 0;
++    std::string preamble_sha;
++    std::string auxiliary_sha;
+ 
+     static void check(bool ok, const char * msg) {
+         if (!ok) throw std::runtime_error(msg);
+@@ -71,6 +73,14 @@
+     }
+     void init(const common_params & params, llama_model * model, llama_context * tgt, llama_context * dft) {
+         if (!pvc41_enabled()) return;
++        auto digest_from_env = [](const char * name) -> std::string {
++            const char * value = std::getenv(name);
++            if (!value) return {};
++            check(std::regex_match(value, std::regex("[0-9a-f]{64}")), "PVC41 invalid preamble digest");
++            return value;
++        };
++        preamble_sha = digest_from_env("LLAMA_PVC_PREAMBLE_SHA256");
++        auxiliary_sha = digest_from_env("LLAMA_PVC_AUX_SHA256");
+         char arch[64] = {};
+         llama_model_meta_val_str(model, "general.architecture", arch, sizeof(arch));
+         check(std::string(arch)=="deepseek41" && params.n_parallel == 1 && !params.swa_full &&
+@@ -99,9 +109,27 @@
+     template<class Slot>
+     void load(Slot & slot, const std::string & id, const llama_tokens & input) const {
+         slot.prompt_clear();
++        // A chat's own page always wins. A bad page is an error, never
++        // silently bypassed. Only a miss or a non-append can use the seed.
++        check((preamble_sha.empty() || id != "pvc41-warm-" + preamble_sha) &&
++              (auxiliary_sha.empty() || id != "pvc41-warm-" + auxiliary_sha), "PVC41 preamble is read-only");
++        if (!restore(slot, id, input, {})) load_seed(slot, input, preamble_sha);
++    }
++
++    // Seed files are generated from synthetic input. Never promote a live
++    // conversation to a shared prefix. Anonymous calls never save a page.
++    template<class Slot>
++    void load_seed(Slot & slot, const llama_tokens & input, const std::string & sha) const {
++        if (!sha.empty() && restore(slot, "pvc41-warm-" + sha, input, sha)) {
++            LOG_INF("PVC41: reused verified preamble\n");
++        }
++    }
++
++    template<class Slot>
++    bool restore(Slot & slot, const std::string & id, const llama_tokens & input, const std::string & sha) const {
+         const auto name = key(id);
+         fd file(openat(root.n,name.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
+-        if (file.n < 0 && errno == ENOENT) return;
++        if (file.n < 0 && errno == ENOENT) return false;
+         struct stat st{};
+         check(file.n>=0 && fstat(file.n,&st)==0 && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
+               !(st.st_mode & 0077) && st.st_nlink==1 && st.st_size>=(off_t)(sizeof(header)+sizeof(digest)) &&
+@@ -118,11 +146,14 @@
+         check(expected==hash_sha256(m.p,m.len-sizeof(expected)),"PVC41 corrupt page");
+         const uint8_t * data = m.p+sizeof(h);
+         const size_t token_bytes = h.count*sizeof(llama_token);
++        if (!sha.empty()) {
++            check(hash_sha256_hex(data, token_bytes)==sha, "PVC41 unexpected preamble contents");
++        }
+         // Compressed state cannot in general be rewound to an arbitrary
+         // divergence. Re-evaluate edits rather than splicing stale rows.
+         if (input.size()<=h.count || std::memcmp(data,input.data(),token_bytes)!=0) {
+-            LOG_INF("PVC41: non-append or changed prefix, evaluating from scratch\n");
+-            return;
++            LOG_INF("PVC41: skipping page with changed or non-append prefix\n");
++            return false;
+         }
+         data += token_bytes;
+         check(llama_state_seq_set_data_ext(slot.ctx_tgt,data,h.main,slot.id,PVC41_LAYOUT)==h.main,"PVC41 target restore failed");
+@@ -131,6 +162,7 @@
+               "PVC41 restored position mismatch");
+         slot.prompt.tokens.insert(llama_tokens(input.begin(),input.begin()+h.count));
+         LOG_INF("PVC41: restored %zu evaluated tokens, %zu bytes\n",(size_t)h.count,m.len);
++        return true;
+     }
+ 
+     template<class Slot>
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -2110,6 +2110,9 @@
+             try {
+                 if (task.params.pvc41_session.empty()) {
+                     slot.prompt_clear();
++                    if (!pvc41.auxiliary_sha.empty() && task.params.cache_prompt && slot.lora.empty() && !task.tokens.has_mtmd) {
++                        pvc41.load_seed(slot, task.tokens.get_tokens(), pvc41.auxiliary_sha);
++                    }
+                 } else {
+                     if (!slot.lora.empty() || task.tokens.has_mtmd || !task.params.cache_prompt) {
+                         throw std::runtime_error("PVC41 needs cache_prompt=true and plain text without adapters");

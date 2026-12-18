@@ -1,0 +1,128 @@
+{
+  "early": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 122.08848686900456,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 9266.356,
+      "prompt_per_token_ms": 109.01595294117647,
+      "prompt_per_second": 9.172969395952412,
+      "predicted_n": 1008,
+      "predicted_ms": 112660.726,
+      "predicted_per_token_ms": 111.87758291956305,
+      "predicted_per_second": 8.938341121643402,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "r42": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 84.12941149197286,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 7376.212,
+      "prompt_per_token_ms": 86.77896470588236,
+      "prompt_per_second": 11.52352996361818,
+      "predicted_n": 1008,
+      "predicted_ms": 76580.604,
+      "predicted_per_token_ms": 76.04826613704073,
+      "predicted_per_second": 13.149543714750537,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "control-cold": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 79.15776641300181,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 7706.244,
+      "prompt_per_token_ms": 90.66169411764706,
+      "prompt_per_second": 11.030016698147634,
+      "predicted_n": 1008,
+      "predicted_ms": 71279.509,
+      "predicted_per_token_ms": 70.78402085402185,
+      "predicted_per_second": 14.127482275446088,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "turbo-cold": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 71.50065207199077,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 7173.25,
+      "prompt_per_token_ms": 84.39117647058823,
+      "prompt_per_second": 11.849580036942807,
+      "predicted_n": 1008,
+      "predicted_ms": 64177.062,
+      "predicted_per_token_ms": 63.73094538232373,
+      "predicted_per_second": 15.690964475749919,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "turbo-cold-repeat": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 71.59239228101796,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 7158.339,
+      "prompt_per_token_ms": 84.21575294117648,
+      "prompt_per_second": 11.87426300989657,
+      "predicted_n": 1008,
+      "predicted_ms": 64281.891,
+      "predicted_per_token_ms": 63.83504568023834,
+      "predicted_per_second": 15.665376116580017,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "control-warm": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 69.74582912499318,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 6930.745,
+      "prompt_per_token_ms": 81.53817647058824,
+      "prompt_per_second": 12.264193820433446,
+      "predicted_n": 1008,
+      "predicted_ms": 62645.951,
+      "predicted_per_token_ms": 62.21047765640517,
+      "predicted_per_second": 16.074462657610546,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  },
+  "turbo-warm": {
+    "digest": "b438a93e3b634df1244e48138904581a353f19ce688d18165d2f70a285042b17",
+    "finish": "stop",
+    "elapsed": 69.06148390599992,
+    "timings": {
+      "cache_n": 309,
+      "prompt_n": 85,
+      "prompt_ms": 6782.715,
+      "prompt_per_token_ms": 79.79664705882354,
+      "prompt_per_second": 12.531854869325926,
+      "predicted_n": 1008,
+      "predicted_ms": 62104.902,
+      "predicted_per_token_ms": 61.673189672293944,
+      "predicted_per_second": 16.214501071107076,
+      "draft_n": 807,
+      "draft_n_accepted": 608
+    }
+  }
+}

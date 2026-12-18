@@ -1,0 +1,471 @@
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index db54aef..b4ad78f 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -1,4 +1,5 @@
+ #include "speculative.h"
++#include "../src/pvc41-cap.h"
+ 
+ #include "common.h"
+ #include "ggml.h"
+@@ -3249,6 +3250,12 @@ common_speculative_init_result::common_speculative_init_result(
+ 
+     // the draft context holds as many tokens per sequence as the target context
+     cparams.n_ctx = llama_n_ctx(ctx_tgt);
++    // DSpark bounds draft positions by its logical context. Its SWA cache
++    // remains a short ring even when the compressed target page is longer.
++    if (pvc41_enabled() && std::find(params.speculative.types.begin(), params.speculative.types.end(),
++            COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK) != params.speculative.types.end()) {
++        cparams.n_ctx = pvc41_capacity(cparams.n_ctx, llama_model_n_ctx_train(llama_get_model(ctx_tgt)));
++    }
+ 
+     // note: for small models maybe we can set this to the maximum possible draft from all speculative types
+     //       the extra memory for small models is likely negligible?
+diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
+index 8a8e6a4..0e8ec35 100644
+--- a/src/llama-kv-cache-dsv4.cpp
++++ b/src/llama-kv-cache-dsv4.cpp
+@@ -1,4 +1,5 @@
+ #include "llama-kv-cache-dsv4.h"
++#include "pvc41-cap.h"
+ 
+ #include "ggml-backend.h"
+ #include "llama-impl.h"
+@@ -1278,6 +1279,11 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
+     // V4.1: CSA slot = ratio 2, HCA slot = ratio 1, no overlap and no indexer compressor; the index K is stored
+     // next to the compressed KV ([kv | index K]) and only the KV source layers own rows
+     const bool is_v41 = model.arch == LLM_ARCH_DEEPSEEK41;
++    if (is_v41 && pvc41_enabled()) {
++        const uint32_t live = kv_size;
++        kv_size = pvc41_capacity(live, model.hparams.n_ctx_train);
++        LLAMA_LOG_INFO("PVC41: raw limit %u, compressed page %u, SWA %u\n", live, kv_size, model.hparams.n_swa);
++    }
+     const uint32_t ratio_csa = is_v41 ? 2u : DSV4_CSA_RATIO;
+     const uint32_t ratio_hca = is_v41 ? 1u : DSV4_HCA_RATIO;
+ 
+diff --git a/src/llama-kv-cache-iswa.cpp b/src/llama-kv-cache-iswa.cpp
+index 8ce8e01..c2b8e4a 100644
+--- a/src/llama-kv-cache-iswa.cpp
++++ b/src/llama-kv-cache-iswa.cpp
+@@ -1,4 +1,5 @@
+ #include "llama-kv-cache-iswa.h"
++#include "pvc41-cap.h"
+ 
+ #include "llama-impl.h"
+ #include "llama-batch.h"
+@@ -92,10 +93,23 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
+         mem_other_swa = static_cast<llama_kv_cache_iswa *>(mem_other)->get_swa();
+     }
+ 
++    // For a PVC41 target with *only* SWA raw attention layers, the
++    // zero-layer base still reserves position metadata on every decode.
++    // Reclaim its expired entries alongside the raw window. Do not apply
++    // this policy to any cache that holds full-attention tensor rows.
++    const bool pvc41_window = model.arch == LLM_ARCH_DEEPSEEK41 && pvc41_enabled();
++    if (pvc41_window) {
++        for (uint32_t il = 0; il < model.hparams.n_layer(); ++il) {
++            if (filter_base(il)) {
++                throw std::runtime_error("PVC41 cannot evict a full-attention layer");
++            }
++        }
++    }
+     kv_base = std::make_unique<llama_kv_cache>(
+             model, no_alloc, hparams, type_k, type_v,
+             v_trans, offload, unified, size_base, n_seq_max,
+-            0, LLAMA_SWA_TYPE_NONE, mem_other_base, filter_base, reuse, share);
++            pvc41_window ? hparams.n_swa : 0, pvc41_window ? hparams.swa_type : LLAMA_SWA_TYPE_NONE,
++            mem_other_base, filter_base, reuse, share);
+ 
+     LLAMA_LOG_INFO("%s: creating     SWA KV cache, size = %u cells\n", __func__, size_swa);
+ 
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index 80742ed..2d5b6a5 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -1,4 +1,5 @@
+ #include "llama-kv-cache.h"
++#include "pvc41-cap.h"
+ 
+ #include "llama-impl.h"
+ #include "llama-io.h"
+@@ -2431,6 +2432,17 @@ void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, lla
+             continue;
+         }
+ 
++        // Packing a wrapped SWA ring changes reduction order, even if
++        // attention masks the same logical positions. Save physical indices
++        // in ascending order so we can directly reuse mirrored-layout I/O.
++        if (flags & PVC41_LAYOUT) {
++            io.write(&v_heads[s], sizeof(uint32_t));
++            for (const auto & r : cr.data) {
++                for (uint32_t i = r.first; i < r.second; ++i) {
++                    io.write(&i,sizeof(i));
++                }
++            }
++        }
+         state_write_meta(io, cr, seq_id);
+         state_write_data(io, cr);
+     }
+@@ -2494,8 +2506,31 @@ const slot_info_vec_t *   sinfos_in) {
+ 
+         slot_info sinfo;
+ 
+-        bool res = true;
+-        res = res && state_read_meta(io, strm, cell_count, sinfo, seq_id, sinfos_in ? &(*sinfos_in)[s] : nullptr);
++        const slot_info * layout = sinfos_in ? &(*sinfos_in)[s] : nullptr;
++        slot_info physical;
++        uint32_t cursor = 0;
++        if (flags & PVC41_LAYOUT) {
++            io.read(&cursor,sizeof(cursor));
++            if (layout || seq_id < 0 || cursor > get_size() || cell_count > get_size()) {
++                throw std::runtime_error("PVC41 invalid cache dimensions");
++            }
++            physical.resize(1);
++            physical.s0 = physical.s1 = strm;
++            physical.strm[0] = strm;
++            auto & idx = physical.idxs[0];
++            idx.resize(cell_count);
++            io.read(idx.data(),cell_count*sizeof(uint32_t));
++            for (size_t i = 0; i < idx.size(); ++i) {
++                if (idx[i] >= get_size() || (i && idx[i-1] >= idx[i])) {
++                    throw std::runtime_error("PVC41 invalid ring index");
++                }
++            }
++            layout = &physical;
++        }
++        bool res = state_read_meta(io, strm, cell_count, sinfo, seq_id, layout);
++        if (res && (flags & PVC41_LAYOUT)) {
++            v_heads[strm] = cursor;
++        }
+ 
+         try {
+             res = res && state_read_data(io, strm, cell_count, sinfo);
+diff --git a/src/pvc41-cap.h b/src/pvc41-cap.h
+new file mode 100644
+index 0000000..13becec
+--- /dev/null
++++ b/src/pvc41-cap.h
+@@ -0,0 +1,28 @@
++#pragma once
++#include <cstdlib>
++#include <string>
++#include <stdexcept>
++#include <cstdint>
++
++// Only the DeepSeek 4.1 compressed banks get page capacity. Leave the live
++// raw window, public llama_n_ctx(), microbatch and DSpark ring unchanged.
++inline bool pvc41_enabled() {
++    const char * dir = std::getenv("LLAMA_PVC_DIR");
++    return dir && *dir;
++}
++inline uint32_t pvc41_capacity(uint32_t live, uint32_t trained) {
++    if (!pvc41_enabled()) return live;
++    const char * env = std::getenv("LLAMA_PVC_MAX_TOKENS");
++    if (!env || !*env) return live;
++    uint64_t n = 0;
++    for (auto p = env; *p; ++p) {
++        if (*p < '0' || *p > '9' || (n = 10*n + (*p-'0')) > trained)
++            throw std::runtime_error("invalid PVC41 page capacity");
++    }
++    if (n < live || n % 256) throw std::runtime_error("PVC41 needs a multiple of 256 >= live context");
++    return (uint32_t)n;
++}
++
++// Private sequence serialization option, exclusive to the PVC41 file format.
++// All native /slots, checkpoints and in-memory prompt caches use their own flags.
++static constexpr uint32_t PVC41_LAYOUT = 1u << 16;
+diff --git a/tools/server/pvc41-store.h b/tools/server/pvc41-store.h
+new file mode 100644
+index 0000000..06d2925
+--- /dev/null
++++ b/tools/server/pvc41-store.h
+@@ -0,0 +1,173 @@
++#pragma once
++
++#include "../../src/pvc41-cap.h"
++#include "hash/hash.h"
++#include <sys/file.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <cerrno>
++#include <cstring>
++#include <cstdlib>
++#include <fstream>
++#include <regex>
++
++// Linux, one server process per private page directory. A named request
++// always supplies its full token prefix. Never trust client-provided paths.
++struct pvc41_store {
++    using digest = std::array<uint8_t,32>;
++    struct header {
++        uint64_t magic, count, main, draft;
++        digest identity, session;
++    };
++    static constexpr uint64_t tag = 0x3134505643000002ULL;
++    static constexpr uint64_t ceiling = 64ULL << 30;
++    struct fd {
++        int n;
++        explicit fd(int value = -1) : n(value) {}
++        ~fd() { if (n >= 0) ::close(n); }
++        fd(const fd &) = delete;
++        fd & operator=(const fd &) = delete;
++    };
++    struct mapping {
++        uint8_t * p;
++        size_t len;
++        mapping(int f, size_t bytes, bool write) : len(bytes) {
++            p = static_cast<uint8_t *>(::mmap(nullptr, bytes, PROT_READ | (write ? PROT_WRITE : 0), MAP_SHARED, f, 0));
++            if (p == MAP_FAILED) throw std::runtime_error("PVC41 mmap failed");
++        }
++        ~mapping() { ::munmap(p,len); }
++    };
++    fd root;
++    digest identity{};
++    uint32_t capacity = 0;
++
++    static void check(bool ok, const char * msg) {
++        if (!ok) throw std::runtime_error(msg);
++    }
++    static std::string key(const std::string & id) {
++        check(!id.empty() && id.size() <= 256, "PVC41 invalid session ID length");
++        return hash_sha256_hex(id.data(), id.size()) + ".pvc41";
++    }
++    static void identify(std::ostringstream & os, const std::string & path) {
++        struct stat st{};
++        check(stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode), "PVC41 missing model file");
++        os << '|' << path.size() << ':' << path << ':' << st.st_dev << ':' << st.st_ino << ':' << st.st_size
++           << ':' << st.st_mtim.tv_sec << ':' << st.st_mtim.tv_nsec << ':' << st.st_ctim.tv_sec << ':' << st.st_ctim.tv_nsec;
++    }
++    static void model_files(std::ostringstream & os, const common_params_model & model) {
++        auto paths = model.get_paths();
++        std::smatch parts;
++        if (paths.size()==1 && std::regex_match(model.path, parts, std::regex("(.*)-00001-of-([0-9]{5})[.]gguf"))) {
++            const int n = std::stoi(parts[2]);
++            for (int i = 2; i <= n; ++i) {
++                char suffix[48];
++                snprintf(suffix, sizeof(suffix), "-%05d-of-%05d.gguf", i, n);
++                paths.emplace_back(parts[1].str()+suffix);
++            }
++        }
++        for (const auto & path : paths) identify(os,path);
++    }
++    void init(const common_params & params, llama_model * model, llama_context * tgt, llama_context * dft) {
++        if (!pvc41_enabled()) return;
++        char arch[64] = {};
++        llama_model_meta_val_str(model, "general.architecture", arch, sizeof(arch));
++        check(std::string(arch)=="deepseek41" && params.n_parallel == 1 && !params.swa_full &&
++              params.lora_adapters.empty() && params.mmproj.path.empty(), "PVC41 requires DeepSeek 4.1, -np 1, no SWA-full, no adapters or multimodal inputs");
++        capacity = pvc41_capacity(llama_n_ctx_seq(tgt), llama_model_n_ctx_train(model));
++        std::ostringstream meta;
++        meta << "dd6b0fa/pvc41-v2|" << capacity << '|' << llama_n_ctx_seq(tgt) << '|' << llama_n_ubatch(tgt)
++             << '|' << params.cache_type_k << '|' << params.cache_type_v;
++        model_files(meta, params.model);
++        if (dft) model_files(meta, params.speculative.draft.mparams);
++        // Bind pages to this exact launch configuration, including placement and draft options.
++        std::ifstream cmd("/proc/self/cmdline",std::ios::binary);
++        check(cmd.good(),"PVC41 missing process identity");
++        meta << '|' << cmd.rdbuf();
++        auto s = meta.str();
++        identity = hash_sha256(s.data(),s.size());
++        if (root.n < 0) {
++            root.n = ::open(std::getenv("LLAMA_PVC_DIR"),O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC|O_RDONLY);
++            struct stat st{};
++            check(root.n >= 0 && fstat(root.n,&st)==0 && st.st_uid == geteuid() && !(st.st_mode & 0077),
++                  "PVC41 needs an existing private directory owned by this user");
++            check(flock(root.n,LOCK_EX|LOCK_NB)==0,"PVC41 directory is busy");
++        }
++    }
++
++    template<class Slot>
++    void load(Slot & slot, const std::string & id, const llama_tokens & input) const {
++        slot.prompt_clear();
++        const auto name = key(id);
++        fd file(openat(root.n,name.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
++        if (file.n < 0 && errno == ENOENT) return;
++        struct stat st{};
++        check(file.n>=0 && fstat(file.n,&st)==0 && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
++              !(st.st_mode & 0077) && st.st_nlink==1 && st.st_size>=(off_t)(sizeof(header)+sizeof(digest)) &&
++              (uint64_t)st.st_size<=ceiling, "PVC41 invalid page file");
++        mapping m(file.n,st.st_size,false);
++        header h{};
++        std::memcpy(&h,m.p,sizeof(h));
++        check(h.magic==tag && h.session==hash_sha256(id.data(),id.size()) && h.identity==identity &&
++              h.count>0 && h.count<=capacity && h.main>0 && h.main<ceiling && h.draft<ceiling &&
++              (h.draft!=0)==(slot.ctx_dft!=nullptr) && sizeof(h)+h.count*sizeof(llama_token)+h.main+h.draft+sizeof(digest)==m.len,
++              "PVC41 incompatible model, session, configuration or page");
++        digest expected{};
++        std::memcpy(expected.data(),m.p+m.len-sizeof(expected),sizeof(expected));
++        check(expected==hash_sha256(m.p,m.len-sizeof(expected)),"PVC41 corrupt page");
++        const uint8_t * data = m.p+sizeof(h);
++        const size_t token_bytes = h.count*sizeof(llama_token);
++        // Compressed state cannot in general be rewound to an arbitrary
++        // divergence. Re-evaluate edits rather than splicing stale rows.
++        if (input.size()<=h.count || std::memcmp(data,input.data(),token_bytes)!=0) {
++            LOG_INF("PVC41: non-append or changed prefix, evaluating from scratch\n");
++            return;
++        }
++        data += token_bytes;
++        check(llama_state_seq_set_data_ext(slot.ctx_tgt,data,h.main,slot.id,PVC41_LAYOUT)==h.main,"PVC41 target restore failed");
++        if (h.draft) check(llama_state_seq_set_data_ext(slot.ctx_dft,data+h.main,h.draft,slot.id,PVC41_LAYOUT)==h.draft,"PVC41 draft restore failed");
++        check(llama_memory_seq_pos_max(llama_get_memory(slot.ctx_tgt),slot.id)==(llama_pos)h.count-1,
++              "PVC41 restored position mismatch");
++        slot.prompt.tokens.insert(llama_tokens(input.begin(),input.begin()+h.count));
++        LOG_INF("PVC41: restored %zu evaluated tokens, %zu bytes\n",(size_t)h.count,m.len);
++    }
++
++    template<class Slot>
++    void save(const Slot & slot, const std::string & id) const {
++        const auto & tokens = slot.prompt.tokens.get_tokens();
++        if (tokens.empty()) return;
++        check(tokens.size()<=capacity && llama_memory_seq_pos_max(llama_get_memory(slot.ctx_tgt),slot.id)==(llama_pos)tokens.size()-1,
++              "PVC41 refusing inconsistent token count");
++        const auto name = key(id);
++        const auto tmp = name+".tmp";
++        const size_t target = llama_state_seq_get_size_ext(slot.ctx_tgt,slot.id,PVC41_LAYOUT);
++        const size_t draft = slot.ctx_dft ? llama_state_seq_get_size_ext(slot.ctx_dft,slot.id,PVC41_LAYOUT) : 0;
++        check(target && target<ceiling && draft<ceiling && (!slot.ctx_dft || draft),"PVC41 missing state");
++        header h{tag,tokens.size(),target,draft,identity,hash_sha256(id.data(),id.size())};
++        const size_t token_bytes = tokens.size()*sizeof(llama_token);
++        const size_t size = sizeof(h)+token_bytes+target+draft+sizeof(digest);
++        check(size<=ceiling,"PVC41 page too large");
++        // The lock excludes other writers. A prior crash can leave this staging file.
++        unlinkat(root.n,tmp.c_str(),0);
++        fd file(openat(root.n,tmp.c_str(),O_CREAT|O_EXCL|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600));
++        check(file.n>=0,"PVC41 cannot create staging file");
++        try {
++            check(posix_fallocate(file.n,0,size)==0,"PVC41 cannot reserve disk space");
++            mapping m(file.n,size,true);
++            std::memcpy(m.p,&h,sizeof(h));
++            std::memcpy(m.p+sizeof(h),tokens.data(),token_bytes);
++            uint8_t * data = m.p+sizeof(h)+token_bytes;
++            check(llama_state_seq_get_data_ext(slot.ctx_tgt,data,target,slot.id,PVC41_LAYOUT)==target,"PVC41 target save failed");
++            if (draft) check(llama_state_seq_get_data_ext(slot.ctx_dft,data+target,draft,slot.id,PVC41_LAYOUT)==draft,"PVC41 draft save failed");
++            auto sum = hash_sha256(m.p,size-sizeof(digest));
++            std::memcpy(m.p+size-sizeof(sum),sum.data(),sizeof(sum));
++            check(fsync(file.n)==0 && renameat(root.n,tmp.c_str(),root.n,name.c_str())==0 && fsync(root.n)==0,
++                  "PVC41 atomic commit failed");
++            LOG_INF("PVC41: saved %zu evaluated tokens, %zu bytes\n",tokens.size(),size);
++        } catch (...) {
++            unlinkat(root.n,tmp.c_str(),0);
++            throw;
++        }
++    }
++};
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index d6be656..1f30bb5 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -19,6 +19,7 @@
+ #include "llama.h"
+ #include "../../src/llama-ext.h" // staging API: llama_get_embeddings_pool_span
+ #include "log.h"
++#include "pvc41-store.h"
+ #include "sampling.h"
+ #include "speculative.h"
+ #include "mtmd.h"
+@@ -1048,6 +1049,7 @@ static bool add_mtmd_chunk(const server_slot & slot, const mtmd_input_chunk * ch
+ //
+ 
+ struct server_context_impl {
++    pvc41_store pvc41;
+     friend struct server_context;
+ 
+ public:
+@@ -1471,6 +1473,18 @@ private:
+             }
+         }
+ 
++        if (pvc41_enabled()) {
++            try {
++                pvc41.init(params_base, model_tgt, ctx_tgt, ctx_dft);
++                params_base.cache_ram_mib = 0;
++                params_base.cache_idle_slots = false;
++                params_base.ctx_shift = false;
++                SRV_INF("PVC41: session pages enabled, capacity %u\n", pvc41.capacity);
++            } catch (const std::exception & e) {
++                SRV_ERR("%s\n", e.what());
++                return false;
++            }
++        }
+         n_swa = params_base.swa_full ? 0 : llama_model_n_swa(model_tgt);
+ 
+         // the min position of a hybrid memory is the position of its recurrent state, not the start of the SWA window
+@@ -2092,6 +2106,23 @@ private:
+             slot.smpl.reset();
+         }
+ 
++        if (pvc41.capacity && task.type == SERVER_TASK_TYPE_COMPLETION) {
++            try {
++                if (task.params.pvc41_session.empty()) {
++                    slot.prompt_clear();
++                } else {
++                    if (!slot.lora.empty() || task.tokens.has_mtmd || !task.params.cache_prompt) {
++                        throw std::runtime_error("PVC41 needs cache_prompt=true and plain text without adapters");
++                    }
++                    pvc41.load(slot, task.params.pvc41_session, task.tokens.get_tokens());
++                }
++            } catch (const std::exception & e) {
++                slot.prompt_clear();
++                send_error(task, e.what(), ERROR_TYPE_INVALID_REQUEST);
++                return false;
++            }
++        }
++
+         // the per-request limit takes priority over the global one
+         slot.n_predict_max = task.params.n_predict != -1 ? task.params.n_predict : params_base.n_predict;
+ 
+@@ -2401,6 +2432,15 @@ private:
+     }
+ 
+     void send_final_response(server_slot & slot) {
++        if (pvc41.capacity && slot.task->type == SERVER_TASK_TYPE_COMPLETION &&
++                !slot.task->params.pvc41_session.empty()) {
++            try {
++                pvc41.save(slot, slot.task->params.pvc41_session);
++            } catch (const std::exception & e) {
++                send_error(slot, e.what());
++                return;
++            }
++        }
+         auto res = std::make_unique<server_task_result_cmpl_final>();
+ 
+         res->id      = slot.task->id;
+@@ -5043,6 +5083,7 @@ private:
+ 
+     // context size of a single slot, capped by --kv-unified-per-slot and by the training context of the model
+     int n_ctx_slot() const {
++        if (pvc41.capacity) return (int)pvc41.capacity;
+         int res = llama_n_ctx_seq(ctx_tgt);
+ 
+         if (params_base.kv_unified_per_slot > 0) {
+diff --git a/tools/server/server-schema.cpp b/tools/server/server-schema.cpp
+index e111e98..1505774 100644
+--- a/tools/server/server-schema.cpp
++++ b/tools/server/server-schema.cpp
+@@ -30,6 +30,12 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
+             ->set_desc("Whether to include usage information in the stream"))
+         ->set_desc("Additional options for streaming responses"));
+ 
++    add((new field_str("session_id"))
++        ->set_desc("Persistent DeepSeek page identifier when LLAMA_PVC_DIR is enabled")
++        ->set_handler([](field_eval_context & ctx, const json & data) {
++            ctx.params.pvc41_session = data.at("session_id").get<std::string>();
++        }));
++
+     add((new field_bool("cache_prompt", params.cache_prompt))
+         ->set_desc("Re-use KV cache from a previous request if possible. This way the common prefix does not have to be re-processed, only the suffix that differs between the requests"));
+ 
+diff --git a/tools/server/server-task.h b/tools/server/server-task.h
+index 865b4c9..c711294 100644
+--- a/tools/server/server-task.h
++++ b/tools/server/server-task.h
+@@ -77,6 +77,7 @@ struct server_control_response {
+ struct task_params {
+     bool stream          = false;
+     bool include_usage   = false;
++    std::string pvc41_session;
+     bool cache_prompt    = true; // remember the prompt to avoid reprocessing all prompt
+     bool return_tokens   = false;
+     bool return_progress = false;

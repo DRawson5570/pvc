@@ -1,0 +1,3509 @@
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 88def15..c4f8a60 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -1,3 +1,4 @@
++#include "pvc-turbo.h"
+ // Note: porting this file to C++ is a work in progress
+ 
+ #ifdef _WIN32
+@@ -2280,7 +2281,168 @@ static void ggml_backend_sched_prefetch_inputs(ggml_backend_sched_t sched, int s
+     }
+ }
+ 
++#include <array>
++#include <vector>
++namespace {
++struct R34Buf {
++    ggml_backend_t backend = nullptr;
++    ggml_backend_buffer_t space = nullptr;
++    char *raw = nullptr;
++    size_t step = 128 * 1024;
++    bool init(ggml_backend_t b) {
++        if (space)
++            return backend == b;
++        space = ggml_backend_alloc_buffer(b, 4 * step);
++        if (!space)
++            return false;
++        backend = b;
++        raw = (char *)ggml_backend_buffer_get_base(space);
++        return true;
++    }
++};
++struct R34Schedule {
++    ggml_cgraph *coming = nullptr, *gpu = nullptr;
++    ggml_backend_t b = nullptr;
++    R34Buf *buf = nullptr;
++    int first = -1, active = -1, check = 0;
++    bool valid(int i) {
++        auto **v = coming->nodes + i;
++        if (v[0]->op != GGML_OP_MUL_MAT || v[1]->op != GGML_OP_MUL_MAT || v[2]->op != GGML_OP_GLU ||
++            v[3]->op != GGML_OP_MUL_MAT)
++            return false;
++        const auto *u = v[0]->src[0], *g = v[1]->src[0], *d = v[3]->src[0];
++        if (!strstr(u->name, "shexp") || !strstr(g->name, "shexp") || !strstr(d->name, "shexp"))
++            return false;
++        if (u->type != GGML_TYPE_Q5_K || g->type != GGML_TYPE_Q5_K || d->type != GGML_TYPE_Q5_K)
++            return false;
++        auto *x = v[0]->src[1];
++        int n = x->ne[1];
++        if (n < 2 || n > 4 || x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[0] != 5120 ||
++            ggml_nelements(x) != 5120 * n || x != v[1]->src[1])
++            return false;
++        bool verified = false;
++        for (int k = 0; k < gpu->n_nodes; k++) {
++            auto *op = gpu->nodes[k];
++            if (op->op == GGML_OP_MUL_MAT_ID && strstr(op->name, "ffn_moe_gate-") && op->src[1]->data == x->data &&
++                ggml_nbytes(op->src[1]) == ggml_nbytes(x))
++                verified = true;
++        }
++        if (!verified || v[3]->src[1] != v[2] ||
++            !((v[2]->src[0] == v[0] && v[2]->src[1] == v[1]) || (v[2]->src[0] == v[1] && v[2]->src[1] == v[0])))
++            return false;
++        for (int j = 0; j < 4; j++) {
++            if (v[j]->type != GGML_TYPE_F32 || !ggml_is_contiguous(v[j]) ||
++                ggml_nelements(v[j]) != (j == 3 ? 5120 : 2304) * n || v[j]->view_src)
++                return false;
++            if (!(v[j]->flags & GGML_TENSOR_FLAG_COMPUTE))
++                return false;
++        }
++        if (v[4]->op != GGML_OP_ADD || (v[4]->src[0] != v[3] && v[4]->src[1] != v[3]))
++            return false;
++        for (int k = i + 4; k < coming->n_nodes; k++)
++            for (auto *src : coming->nodes[k]->src)
++                if (src) {
++                    if (src == v[0] || src == v[1] || src == v[2] || (k != i + 4 && src == v[3]))
++                        return false;
++                }
++        return true;
++    }
++    void plan(ggml_backend_sched_t sched, int sid, ggml_backend_t backend) {
++        static const bool enable = getenv("R34") != nullptr;
++        if (!enable || sid + 2 >= sched->n_splits)
++            return;
++        static thread_local int visits = 0, hits = 0;
++        ++visits;
++        auto *s = sched->splits + sid;
++        GGML_ASSERT(active < 0);
++        if (s[0].backend_id != s[2].backend_id ||
++            strcmp(ggml_backend_name(sched->backends[s[1].backend_id]), "CPU") != 0)
++            return;
++        b = backend;
++        gpu = &s[0].graph;
++        coming = &s[2].graph;
++        first = -1;
++        for (int i = 0; i + 4 < coming->n_nodes; i++) {
++            if (valid(i)) {
++                first = i;
++                break;
++            }
++        }
++        if (visits == 1) {
++            fprintf(stderr, "R34 layout %d %d %d first=%d\n", gpu->n_nodes, s[1].graph.n_nodes, coming->n_nodes, first);
++            for (int i = 0; i < std::min(coming->n_nodes, 15); i++) {
++                auto *v = coming->nodes[i];
++                fprintf(stderr, "R34node %s %s %s %s %lld %lld view%d\n", v->name, ggml_op_name(v->op),
++                        v->src[0] ? v->src[0]->name : "-", v->src[1] ? v->src[1]->name : "-", (long long)v->ne[0],
++                        (long long)v->ne[1], v->view_src != nullptr);
++            }
++        }
++        if (first < 0)
++            return;
++        static thread_local R34Buf scratch[16];
++        if (s[0].backend_id >= 16)
++            return;
++        buf = scratch + s[0].backend_id;
++        if (!buf->init(backend))
++            return;
++        active = sid + 2;
++        ++hits;
++        if (hits == 1 || visits % 500 == 0)
++            fprintf(stderr, "R34active %d %d %d\n", visits, hits, first);
++    }
++    enum ggml_status run(ggml_backend_t backend, struct ggml_cgraph *graph, int sid) {
++        if (active < 0 || sid < active - 1)
++            return ggml_backend_graph_compute_async(backend, graph);
++        void *ptr[4];
++        ggml_backend_buffer_t bank[4];
++        auto **v = coming->nodes + first;
++        for (int i = 0; i < 4; i++) {
++            ptr[i] = v[i]->data;
++            bank[i] = v[i]->buffer;
++            v[i]->data = buf->raw + i * buf->step;
++            v[i]->buffer = buf->space;
++        }
++        enum ggml_status ec;
++        if (sid == active - 1) {
++            // All input transfers for the CPU have already been issued. The independent
++            // shared branch can now use the ordinary CUDA queue during CPU work.
++            auto sub = ggml_graph_view(coming, first, first + 4);
++            ec = ggml_backend_graph_compute_async(b, &sub);
++        } else {
++            GGML_ASSERT(active == sid && graph == coming && backend == b);
++            auto rest = ggml_graph_view(coming, 0, coming->n_nodes);
++            std::vector<ggml_tensor *> keep;
++            keep.reserve(coming->n_nodes);
++            for (int i = 0; i < coming->n_nodes; i++)
++                if (i < first || i >= first + 4)
++                    keep.push_back(coming->nodes[i]);
++            rest.nodes = keep.data();
++            rest.n_nodes = (int)keep.size();
++            ec = ggml_backend_graph_compute_async(b, &rest);
++        }
++        for (int i = 0; i < 4; i++) {
++            v[i]->data = ptr[i];
++            v[i]->buffer = bank[i];
++        }
++        if (sid == active) {
++            active = -1;
++            return ec;
++        }
++        if (ec != GGML_STATUS_SUCCESS)
++            return ec;
++        return ggml_backend_graph_compute_async(backend, graph);
++    }
++};
++} // namespace
++
+ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t sched) {
++    static const bool rsi_splog = getenv("RSI_SPLOG") != nullptr;
++    const int64_t rsi_t_call0 = rsi_splog ? ggml_time_us() : 0;
++    int64_t rsi_cpu_comp = 0, rsi_cuda_comp = 0, rsi_first_comp = 0, rsi_wcopy = 0, rsi_incopy = 0, rsi_cpu_tot = 0,
++            rsi_cuda_tot = 0;
++    int rsi_ncpu = 0, rsi_ncuda = 0;
++    int rsi_split_seen = 0;
++    R34Schedule r34;
+     GGML_ASSERT(sched);
+     struct ggml_backend_sched_split * splits = sched->splits;
+ 
+@@ -2290,7 +2452,10 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         struct ggml_backend_sched_split * split = &splits[split_id];
+         int split_backend_id = split->backend_id;
+         ggml_backend_t split_backend = sched->backends[split_backend_id];
++        const int64_t rsi_ts0 = rsi_splog ? ggml_time_us() : 0;
++        const bool rsi_is_cuda = !strncmp(ggml_backend_name(split_backend), "CUDA", 4);
+ 
++        if (!strncmp(ggml_backend_name(split_backend),"CUDA",4)) r28_finish();
+         // ensure the previous split's async work has completed before we start
+         // this split, the allocator may have reused buffer regions across splits
+         if (split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id) {
+@@ -2303,6 +2468,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+ 
+         // copy the input tensors to the split backend
+         // the weights in host memory are copied last, so that the copy callback can read the other inputs of the split
++        const int64_t rsi_tcopy0 = rsi_splog ? ggml_time_us() : 0;
+         bool host_read_pending = false;
+         for (int input_id = 0; input_id < split->n_inputs; input_id++) {
+             struct ggml_tensor * input = split->inputs[input_id];
+@@ -2316,7 +2482,10 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         }
+         // after the copies above, which may read host memory reused by the copies of the next split
+         // before the weights, whose copy callback may queue large uploads
++                const int64_t rsi_tpref = rsi_splog ? ggml_time_us() : 0;
++        if (rsi_splog) rsi_incopy += rsi_tpref - rsi_tcopy0;
+         ggml_backend_sched_prefetch_inputs(sched, split_id);
++        const int64_t rsi_tw0 = rsi_splog ? ggml_time_us() : 0;
+         for (int input_id = 0; input_id < split->n_inputs; input_id++) {
+             struct ggml_tensor * input = split->inputs[input_id];
+             if (ggml_backend_sched_is_host_weight(input) && sched->hv_tensor_requires_copy[hash_id(input)]) {
+@@ -2324,8 +2493,22 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+             }
+         }
+ 
++        if (rsi_splog) rsi_wcopy += ggml_time_us() - rsi_tw0;
+         if (!sched->callback_eval) {
+-            enum ggml_status ec = ggml_backend_graph_compute_async(split_backend, &split->graph);
++            const int64_t rsi_tc0 = rsi_splog ? ggml_time_us() : 0;
++            bool custom34 = r28_take();
++            if (custom34)
++                r34.plan(sched, split_id, split_backend);
++            enum ggml_status ec = custom34 ? GGML_STATUS_SUCCESS : r34.run(split_backend, &split->graph, split_id);
++            if (rsi_splog) {
++                const int64_t dt = ggml_time_us() - rsi_tc0;
++                if (rsi_split_seen == 0)
++                    rsi_first_comp = dt;
++                if (rsi_is_cuda)
++                    rsi_cuda_comp += dt;
++                else
++                    rsi_cpu_comp += dt;
++            }
+             if (ec != GGML_STATUS_SUCCESS) {
+                 return ec;
+             }
+@@ -2368,9 +2551,32 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+             ggml_backend_event_record(sched->events[split_backend_id][sched->cur_copy], split_backend);
+         }
+ 
++        if (rsi_splog) {
++            const int64_t dt = ggml_time_us() - rsi_ts0;
++            if (rsi_is_cuda) {
++                rsi_cuda_tot += dt;
++                rsi_ncuda++;
++            } else {
++                rsi_cpu_tot += dt;
++                rsi_ncpu++;
++            }
++            rsi_split_seen++;
++        }
+         prev_backend_id = split_backend_id;
+     }
+-
++    r28_finish();
++    if (rsi_splog) {
++        static long long rsi_callno = 0;
++        ++rsi_callno;
++        if (rsi_split_seen > 4) {
++            fprintf(stderr,
++                    "RSISPL call=%lld nsp=%d ncpu=%d ncuda=%d first_comp=%.3f cpu_comp=%.3f cuda_comp=%.3f wcopy=%.3f "
++                    "incopy=%.3f cpu_tot=%.3f cuda_tot=%.3f total=%.3f\n",
++                    rsi_callno, rsi_split_seen, rsi_ncpu, rsi_ncuda, rsi_first_comp / 1e3, rsi_cpu_comp / 1e3,
++                    rsi_cuda_comp / 1e3, rsi_wcopy / 1e3, rsi_incopy / 1e3, rsi_cpu_tot / 1e3, rsi_cuda_tot / 1e3,
++                    (ggml_time_us() - rsi_t_call0) / 1e3);
++        }
++    }
+     return GGML_STATUS_SUCCESS;
+ }
+ 
+diff --git a/ggml/src/ggml-cpu/arch/x86/quants.c b/ggml/src/ggml-cpu/arch/x86/quants.c
+index 594da26..fb10b39 100644
+--- a/ggml/src/ggml-cpu/arch/x86/quants.c
++++ b/ggml/src/ggml-cpu/arch/x86/quants.c
+@@ -3792,211 +3792,316 @@ void ggml_vec_dot_iq1_s_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const vo
+ #endif
+ }
+ 
+-void ggml_vec_dot_iq1_m_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+-    assert(n % QK_K == 0);
+-    assert(nrc == 1);
+-    UNUSED(nrc);
+-    UNUSED(bx);
+-    UNUSED(by);
+-    UNUSED(bs);
+-
+-    const block_iq1_m * GGML_RESTRICT x = vx;
+-    const block_q8_K  * GGML_RESTRICT y = vy;
+-
+-    const int nb = n / QK_K;
+-
+-    iq1m_scale_t scale;
+-
+-#if defined __AVX2__
+-
+-    const __m256i mask = _mm256_set1_epi16(0x7);
+-    const __m256i mone = _mm256_set1_epi16(1);
+-    const __m256i mone8 = _mm256_set1_epi8(1);
+-    const __m256i mtwo8 = _mm256_set1_epi8(2);
+-    // VPSHUFB cannot cross 128-bit lanes so odd shifts go to upper half.
+-    const __m256i scales_shift = _mm256_set_epi64x(9, 3, 6, 0);
+-
+-    __m256 accum1 = _mm256_setzero_ps();
+-    __m256 accum2 = _mm256_setzero_ps();
+-    for (int i = 0; i < nb; ++i) {
+-
+-        const int8_t   * q8 = y[i].qs;
+-        const uint8_t  * qs = x[i].qs;
+-        const uint8_t  * qh = x[i].qh;
+-        const uint16_t * sc = (const uint16_t *)x[i].scales;
+-
+-        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0x00f0) | ((sc[2] >> 4) & 0x0f00) | (sc[3] & 0xf000);
+-        // Extract 3-bit scales (16 values)
+-        __m256i scales = _mm256_set1_epi64x(*(const uint64_t*)sc);
+-        scales = _mm256_srlv_epi64(scales, scales_shift);
+-        scales = _mm256_add_epi16(_mm256_slli_epi16(_mm256_and_si256(scales, mask), 1), mone);
+-
+-        // Indices to repeat each scale 8 times.
+-        __m256i scales_idx1 = _mm256_set1_epi16(0x0100);
+-        __m256i scales_idx2 = _mm256_add_epi8(scales_idx1, _mm256_set1_epi8(8));
+-
+-        __m256i sumi1 = _mm256_setzero_si256();
+-        __m256i sumi2 = _mm256_setzero_si256();
+-        for (int ib = 0; ib < QK_K/32; ib += 2) {
+-#ifdef __BMI2__
+-            const uint64_t packed_idx1 = _pdep_u64(*(const uint32_t *)qs, 0x00ff00ff00ff00ffULL)
+-                                       | _pdep_u64(*(const uint16_t*)(qh) & 0x7777, 0xf000f000f000f00ULL);
+-            const uint64_t packed_idx2 = _pdep_u64(*(const uint32_t *)(qs + 4), 0x00ff00ff00ff00ffULL)
+-                                       | _pdep_u64(*(const uint16_t*)(qh + 2) & 0x7777, 0xf000f000f000f00ULL);
+-            const uint16_t *idx1 = (const uint16_t *)(&packed_idx1);
+-            const uint16_t *idx2 = (const uint16_t *)(&packed_idx2);
+-            const __m256i q1b_1 = _mm256_set_epi64x(iq1s_grid[idx1[3]], iq1s_grid[idx1[2]], iq1s_grid[idx1[1]], iq1s_grid[idx1[0]]);
+-            const __m256i q1b_2 = _mm256_set_epi64x(iq1s_grid[idx2[3]], iq1s_grid[idx2[2]], iq1s_grid[idx2[1]], iq1s_grid[idx2[0]]);
+-
+-            // Convert signs to bytes 0x81 (negative) or 0x01 (positive)
+-            const uint64_t delta_sign = _pdep_u64(*(const uint32_t*)(qh) & 0x88888888, 0xf0f0f0f0f0f0f0f0ULL);
+-            const __m256i delta1 = _mm256_or_si256(mone8, _mm256_cvtepi8_epi64(_mm_set1_epi32(delta_sign)));
+-            const __m256i delta2 = _mm256_or_si256(mone8, _mm256_cvtepi8_epi64(_mm_set1_epi32(delta_sign >> 32)));
+-#else
+-            const __m256i q1b_1 = _mm256_set_epi64x(
+-                    iq1s_grid[qs[3] | (((uint16_t)qh[1] << 4) & 0x700)], iq1s_grid[qs[2] | (((uint16_t)qh[1] << 8) & 0x700)],
+-                    iq1s_grid[qs[1] | (((uint16_t)qh[0] << 4) & 0x700)], iq1s_grid[qs[0] | (((uint16_t)qh[0] << 8) & 0x700)]
+-            );
+-            const __m256i q1b_2 = _mm256_set_epi64x(
+-                    iq1s_grid[qs[7] | (((uint16_t)qh[3] << 4) & 0x700)], iq1s_grid[qs[6] | (((uint16_t)qh[3] << 8) & 0x700)],
+-                    iq1s_grid[qs[5] | (((uint16_t)qh[2] << 4) & 0x700)], iq1s_grid[qs[4] | (((uint16_t)qh[2] << 8) & 0x700)]
+-            );
+-
+-            const __m256i delta1 = _mm256_set_epi64x(qh[1] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[1] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[0] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[0] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-            const __m256i delta2 = _mm256_set_epi64x(qh[3] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[3] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[2] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[2] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-#endif
+-            const __m256i q8b_1 = _mm256_loadu_si256((const __m256i*)q8); q8 += 32;
+-            const __m256i q8b_2 = _mm256_loadu_si256((const __m256i*)q8); q8 += 32;
+-
+-            const __m256i dot1 = mul_add_epi8(q1b_1, q8b_1);
+-            const __m256i dot2 = mul_add_epi8(q1b_2, q8b_2);
+-            const __m256i dot3 = _mm256_maddubs_epi16(mone8, _mm256_sign_epi8(q8b_1, delta1));
+-            const __m256i dot4 = _mm256_maddubs_epi16(mone8, _mm256_sign_epi8(q8b_2, delta2));
+-
+-            __m256i scale1 = _mm256_shuffle_epi8(scales, scales_idx1);
+-            __m256i scale2 = _mm256_shuffle_epi8(scales, scales_idx2);
+-
+-            scales_idx1 = _mm256_add_epi8(scales_idx1, mtwo8);
+-            scales_idx2 = _mm256_add_epi8(scales_idx2, mtwo8);
+-
+-            const __m256i p1 = _mm256_madd_epi16(dot1, scale1);
+-            const __m256i p2 = _mm256_madd_epi16(dot2, scale2);
+-            const __m256i p3 = _mm256_madd_epi16(dot3, scale1);
+-            const __m256i p4 = _mm256_madd_epi16(dot4, scale2);
+-
+-            sumi1 = _mm256_add_epi32(sumi1, _mm256_add_epi32(p1, p2));
+-            sumi2 = _mm256_add_epi32(sumi2, _mm256_add_epi32(p3, p4));
+-
+-            qs += 8; qh += 4;
++static inline float r32_dot(const int n, const block_iq1_m *__restrict x, const block_q8_K *__restrict y,
++                            const int mode) {
++    const __m128i ones = _mm_set1_epi16(1);
++    const __m128i one8 = _mm_set1_epi8(1), m7 = _mm_set1_epi16(7), m77 = _mm_set1_epi8(7);
++    __m256 acc1 = _mm256_setzero_ps(), acc2 = _mm256_setzero_ps();
++    for (int i = 0; i < n / 256; i++) {
++        uint16_t sc[4];
++        memcpy(sc, x[i].scales, 8);
++        iq1m_scale_t scale;
++        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0xf0) | ((sc[2] >> 4) & 0xf00) | (sc[3] & 0xf000);
++        const uint8_t *qs = x[i].qs, *qh = x[i].qh;
++        __m128i a[2] = {_mm_setzero_si128(), _mm_setzero_si128()};
++        __m128i b[2] = {_mm_setzero_si128(), _mm_setzero_si128()};
++        __m128i h = _mm_loadu_si128((const __m128i *)qh);
++        uint16_t ix[32] __attribute__((aligned(16)));
++        if (mode & 1) {
++            __m128i l = _mm_and_si128(h, m77), r = _mm_and_si128(_mm_srli_epi16(h, 4), m77);
++            __m128i h1 = _mm_unpacklo_epi8(l, r), h2 = _mm_unpackhi_epi8(l, r);
++            __m128i q1 = _mm_loadu_si128((const __m128i *)qs), q2 = _mm_loadu_si128((const __m128i *)(qs + 16));
++            _mm_store_si128((__m128i *)ix, _mm_unpacklo_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 1, _mm_unpackhi_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 2, _mm_unpacklo_epi8(q2, h2));
++            _mm_store_si128((__m128i *)ix + 3, _mm_unpackhi_epi8(q2, h2));
+         }
+-
+-        const __m256 d = _mm256_set1_ps(y[i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
+-
+-        accum1 = _mm256_fmadd_ps(d, _mm256_cvtepi32_ps(sumi1), accum1);
+-        accum2 = _mm256_fmadd_ps(d, _mm256_cvtepi32_ps(sumi2), accum2);
++        __m128i ss = _mm_setzero_si128();
++        if (mode & 2) {
++            __m128i sx = _mm_loadl_epi64((const __m128i *)sc);
++            __m128i v02 =
++                _mm_or_si128(_mm_and_si128(sx, m7), _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 6), m7), 8));
++            __m128i v13 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(sx, 3), m7),
++                                       _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 9), m7), 8));
++            ss = _mm_unpacklo_epi8(v02, v13);
++            ss = _mm_add_epi8(_mm_add_epi8(ss, ss), one8);
++        }
++        __m128i h0 = _mm_or_si128(one8, _mm_slli_epi16(h, 4)), h1 = _mm_or_si128(one8, h);
++        for (int j = 0; j < 16; j += 8) {
++#pragma GCC unroll 16
++            for (int l = 0; l < 8; l++) {
++                int k = j + l;
++                int hi = qh[k];
++                __m128i t;
++                if (mode & 1)
++                    t = _mm_set_epi64x(iq1s_grid[ix[k * 2 + 1]], iq1s_grid[ix[k * 2]]);
++                else
++                    t = _mm_set_epi64x(iq1s_grid[qs[k * 2 + 1] | ((hi << 4) & 0x700)],
++                                       iq1s_grid[qs[k * 2] | ((hi << 8) & 0x700)]);
++                const __m128i act = _mm_loadu_si128((const __m128i *)(y[i].qs + k * 16));
++                const __m128i pick = _mm_set1_epi8(k);
++                __m128i masks;
++                if (mode & 4)
++                    masks = _mm_blend_epi16(_mm_shuffle_epi8(h1, pick), _mm_shuffle_epi8(h0, pick), 15);
++                else {
++                    __m128i u = _mm_set1_epi8((char)hi);
++                    masks = _mm_or_si128(one8, _mm_blend_epi16(u, _mm_slli_epi16(u, 4), 15));
++                }
++                __m128i factor;
++                if (mode & 2)
++                    factor = _mm_shuffle_epi8(ss, pick);
++                else
++                    factor = _mm_set1_epi8(2 * ((sc[k >> 2] >> ((k & 3) * 3)) & 7) + 1);
++                __m128i code = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, t));
++                __m128i d = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, masks));
++                a[k & 1] = _mm_add_epi16(a[k & 1], code);
++                b[k & 1] = _mm_add_epi16(b[k & 1], d);
++            }
++        }
++        for (int h2 = 0; h2 < 2; h2++) {
++            a[h2] = _mm_madd_epi16(a[h2], ones);
++            b[h2] = _mm_madd_epi16(b[h2], ones);
++        }
++        __m256 f = _mm256_set1_ps(y[i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
++        acc1 = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(a[1], a[0]))), acc1);
++        acc2 = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(b[1], b[0]))), acc2);
+     }
++    return hsum_float_8(acc1)+IQ1M_DELTA*hsum_float_8(acc2);
++}
+ 
+-    *s = hsum_float_8(accum1) + IQ1M_DELTA * hsum_float_8(accum2);
+-
+-#elif defined __AVX__
+-    const __m128i mask = _mm_set1_epi16(0x7);
+-    const __m128i mone = _mm_set1_epi16(1);
+-
+-    __m256 accum1 = _mm256_setzero_ps();
+-    __m256 accum2 = _mm256_setzero_ps();
+-    for (int i = 0; i < nb; ++i) {
+-
+-        const int8_t   * q8 = y[i].qs;
+-        const uint8_t  * qs = x[i].qs;
+-        const uint8_t  * qh = x[i].qh;
+-        const uint16_t * sc = (const uint16_t *)x[i].scales;
+-
+-        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0x00f0) | ((sc[2] >> 4) & 0x0f00) | (sc[3] & 0xf000);
+-
+-        __m128i sumi1_0 = _mm_setzero_si128();
+-        __m128i sumi1_1 = _mm_setzero_si128();
+-        __m128i sumi2_0 = _mm_setzero_si128();
+-        __m128i sumi2_1 = _mm_setzero_si128();
+-        for (int ib = 0; ib < QK_K/32; ib += 2) {
+-            const __m128i q1b_1_0 = _mm_set_epi64x(
+-                    iq1s_grid[qs[1] | (((uint16_t)qh[0] << 4) & 0x700)], iq1s_grid[qs[0] | (((uint16_t)qh[0] << 8) & 0x700)]);
+-            const __m128i q1b_1_1 = _mm_set_epi64x(
+-                    iq1s_grid[qs[3] | (((uint16_t)qh[1] << 4) & 0x700)], iq1s_grid[qs[2] | (((uint16_t)qh[1] << 8) & 0x700)]);
+-            const __m128i q1b_2_0 = _mm_set_epi64x(
+-                    iq1s_grid[qs[5] | (((uint16_t)qh[2] << 4) & 0x700)], iq1s_grid[qs[4] | (((uint16_t)qh[2] << 8) & 0x700)]);
+-            const __m128i q1b_2_1 = _mm_set_epi64x(
+-                    iq1s_grid[qs[7] | (((uint16_t)qh[3] << 4) & 0x700)], iq1s_grid[qs[6] | (((uint16_t)qh[3] << 8) & 0x700)]);
+-            const __m128i q8b_1_0 = _mm_loadu_si128((const __m128i *)q8); q8 += 16;
+-            const __m128i q8b_1_1 = _mm_loadu_si128((const __m128i *)q8); q8 += 16;
+-            const __m128i q8b_2_0 = _mm_loadu_si128((const __m128i *)q8); q8 += 16;
+-            const __m128i q8b_2_1 = _mm_loadu_si128((const __m128i *)q8); q8 += 16;
+-
+-            const __m128i dot1_0 = mul_add_epi8_sse(q1b_1_0, q8b_1_0);
+-            const __m128i dot1_1 = mul_add_epi8_sse(q1b_1_1, q8b_1_1);
+-            const __m128i dot2_0 = mul_add_epi8_sse(q1b_2_0, q8b_2_0);
+-            const __m128i dot2_1 = mul_add_epi8_sse(q1b_2_1, q8b_2_1);
+-
+-            const __m128i delta1_0 = _mm_set_epi64x(qh[0] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[0] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-            const __m128i delta1_1 = _mm_set_epi64x(qh[1] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[1] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-            const __m128i delta2_0 = _mm_set_epi64x(qh[2] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[2] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-            const __m128i delta2_1 = _mm_set_epi64x(qh[3] & 0x80 ? 0xffffffffffffffff : 0x0101010101010101,
+-                                                     qh[3] & 0x08 ? 0xffffffffffffffff : 0x0101010101010101);
+-
+-            const __m128i dot3_0 = mul_add_epi8_sse(delta1_0, q8b_1_0);
+-            const __m128i dot3_1 = mul_add_epi8_sse(delta1_1, q8b_1_1);
+-            const __m128i dot4_0 = mul_add_epi8_sse(delta2_0, q8b_2_0);
+-            const __m128i dot4_1 = mul_add_epi8_sse(delta2_1, q8b_2_1);
+-
+-            __m128i scale1_0 = _mm_set1_epi16(sc[ib/2] >> 0);
+-            __m128i scale1_1 = _mm_set1_epi16(sc[ib/2] >> 3);
+-            __m128i scale2_0 = _mm_set1_epi16(sc[ib/2] >> 6);
+-            __m128i scale2_1 = _mm_set1_epi16(sc[ib/2] >> 9);
+-
+-            scale1_0 = _mm_add_epi16(_mm_slli_epi16(_mm_and_si128(scale1_0, mask), 1), mone);
+-            scale1_1 = _mm_add_epi16(_mm_slli_epi16(_mm_and_si128(scale1_1, mask), 1), mone);
+-            scale2_0 = _mm_add_epi16(_mm_slli_epi16(_mm_and_si128(scale2_0, mask), 1), mone);
+-            scale2_1 = _mm_add_epi16(_mm_slli_epi16(_mm_and_si128(scale2_1, mask), 1), mone);
+-            const __m128i p1_0 = _mm_madd_epi16(dot1_0, scale1_0);
+-            const __m128i p1_1 = _mm_madd_epi16(dot1_1, scale1_1);
+-            const __m128i p2_0 = _mm_madd_epi16(dot2_0, scale2_0);
+-            const __m128i p2_1 = _mm_madd_epi16(dot2_1, scale2_1);
+-            const __m128i p3_0 = _mm_madd_epi16(dot3_0, scale1_0);
+-            const __m128i p3_1 = _mm_madd_epi16(dot3_1, scale1_1);
+-            const __m128i p4_0 = _mm_madd_epi16(dot4_0, scale2_0);
+-            const __m128i p4_1 = _mm_madd_epi16(dot4_1, scale2_1);
+-
+-            sumi1_0 = _mm_add_epi32(sumi1_0, _mm_add_epi32(p1_0, p2_0));
+-            sumi1_1 = _mm_add_epi32(sumi1_1, _mm_add_epi32(p1_1, p2_1));
+-            sumi2_0 = _mm_add_epi32(sumi2_0, _mm_add_epi32(p3_0, p4_0));
+-            sumi2_1 = _mm_add_epi32(sumi2_1, _mm_add_epi32(p3_1, p4_1));
+-
+-            qs += 8; qh += 4;
++static inline void r32_dot_multi_2(int n, float *__restrict s, const block_iq1_m *__restrict x,
++                                   const block_q8_K *const *__restrict y) {
++    const __m128i ones = _mm_set1_epi16(1);
++    const __m128i one8 = _mm_set1_epi8(1), m7 = _mm_set1_epi16(7), m77 = _mm_set1_epi8(7);
++    __m256 acc1[2], acc2[2];
++    for (int w = 0; w < 2; w++) {
++        acc1[w] = _mm256_setzero_ps();
++        acc2[w] = _mm256_setzero_ps();
++    }
++    for (int i = 0; i < n / 256; i++) {
++        uint16_t sc[4];
++        memcpy(sc, x[i].scales, 8);
++        iq1m_scale_t scale;
++        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0xf0) | ((sc[2] >> 4) & 0xf00) | (sc[3] & 0xf000);
++        const uint8_t *qs = x[i].qs, *qh = x[i].qh;
++        __m128i a[2][2], b[2][2];
++        for (int w = 0; w < 2; w++) {
++            a[w][0] = a[w][1] = b[w][0] = b[w][1] = _mm_setzero_si128();
++        }
++        __m128i h = _mm_loadu_si128((const __m128i *)qh);
++        uint16_t ix[32] __attribute__((aligned(16)));
++        {
++            __m128i l = _mm_and_si128(h, m77), r = _mm_and_si128(_mm_srli_epi16(h, 4), m77);
++            __m128i h1 = _mm_unpacklo_epi8(l, r), h2 = _mm_unpackhi_epi8(l, r);
++            __m128i q1 = _mm_loadu_si128((const __m128i *)qs), q2 = _mm_loadu_si128((const __m128i *)(qs + 16));
++            _mm_store_si128((__m128i *)ix, _mm_unpacklo_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 1, _mm_unpackhi_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 2, _mm_unpacklo_epi8(q2, h2));
++            _mm_store_si128((__m128i *)ix + 3, _mm_unpackhi_epi8(q2, h2));
++        }
++        __m128i ss = _mm_setzero_si128();
++        {
++            __m128i sx = _mm_loadl_epi64((const __m128i *)sc);
++            __m128i v02 =
++                _mm_or_si128(_mm_and_si128(sx, m7), _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 6), m7), 8));
++            __m128i v13 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(sx, 3), m7),
++                                       _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 9), m7), 8));
++            ss = _mm_unpacklo_epi8(v02, v13);
++            ss = _mm_add_epi8(_mm_add_epi8(ss, ss), one8);
++        }
++        for (int j = 0; j < 16; j += 8) {
++#pragma GCC unroll 16
++            for (int l = 0; l < 8; l++) {
++                int k = j + l;
++                int hi = qh[k];
++                __m128i t = _mm_set_epi64x(iq1s_grid[ix[k * 2 + 1]], iq1s_grid[ix[k * 2]]);
++                const __m128i pick = _mm_set1_epi8(k);
++                __m128i u = _mm_set1_epi8((char)hi);
++                __m128i masks = _mm_or_si128(one8, _mm_blend_epi16(u, _mm_slli_epi16(u, 4), 15));
++                __m128i factor = _mm_shuffle_epi8(ss, pick);
++                for (int w = 0; w < 2; w++) {
++                    const __m128i act = _mm_loadu_si128((const __m128i *)(y[w][i].qs + k * 16));
++                    __m128i code = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, t));
++                    __m128i d = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, masks));
++                    a[w][k & 1] = _mm_add_epi16(a[w][k & 1], code);
++                    b[w][k & 1] = _mm_add_epi16(b[w][k & 1], d);
++                }
++            }
++        }
++        for (int w = 0; w < 2; w++) {
++            for (int h2 = 0; h2 < 2; h2++) {
++                a[w][h2] = _mm_madd_epi16(a[w][h2], ones);
++                b[w][h2] = _mm_madd_epi16(b[w][h2], ones);
++            }
++            __m256 f = _mm256_set1_ps(y[w][i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
++            acc1[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(a[w][1], a[w][0]))), acc1[w]);
++            acc2[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(b[w][1], b[w][0]))), acc2[w]);
+         }
+-
+-        const __m256 d = _mm256_set1_ps(y[i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
+-
+-        accum1 = _mm256_add_ps(_mm256_mul_ps(d, _mm256_cvtepi32_ps(MM256_SET_M128I(sumi1_1, sumi1_0))), accum1);
+-        accum2 = _mm256_add_ps(_mm256_mul_ps(d, _mm256_cvtepi32_ps(MM256_SET_M128I(sumi2_1, sumi2_0))), accum2);
+     }
+-
+-    *s = hsum_float_8(accum1) + IQ1M_DELTA * hsum_float_8(accum2);
+-
+-#else
+-    UNUSED(x);
+-    UNUSED(y);
+-    UNUSED(nb);
+-    UNUSED(scale);
+-    ggml_vec_dot_iq1_m_q8_K_generic(n, s, bs, vx, bx, vy, by, nrc);
+-#endif
++    for (int w = 0; w < 2; w++)
++        s[w] = hsum_float_8(acc1[w]) + IQ1M_DELTA * hsum_float_8(acc2[w]);
++}
++static inline void r32_dot_multi_3(int n, float *__restrict s, const block_iq1_m *__restrict x,
++                                   const block_q8_K *const *__restrict y) {
++    const __m128i ones = _mm_set1_epi16(1);
++    const __m128i one8 = _mm_set1_epi8(1), m7 = _mm_set1_epi16(7), m77 = _mm_set1_epi8(7);
++    __m256 acc1[3], acc2[3];
++    for (int w = 0; w < 3; w++) {
++        acc1[w] = _mm256_setzero_ps();
++        acc2[w] = _mm256_setzero_ps();
++    }
++    for (int i = 0; i < n / 256; i++) {
++        uint16_t sc[4];
++        memcpy(sc, x[i].scales, 8);
++        iq1m_scale_t scale;
++        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0xf0) | ((sc[2] >> 4) & 0xf00) | (sc[3] & 0xf000);
++        const uint8_t *qs = x[i].qs, *qh = x[i].qh;
++        __m128i a[3][2], b[3][2];
++        for (int w = 0; w < 3; w++) {
++            a[w][0] = a[w][1] = b[w][0] = b[w][1] = _mm_setzero_si128();
++        }
++        __m128i h = _mm_loadu_si128((const __m128i *)qh);
++        uint16_t ix[32] __attribute__((aligned(16)));
++        {
++            __m128i l = _mm_and_si128(h, m77), r = _mm_and_si128(_mm_srli_epi16(h, 4), m77);
++            __m128i h1 = _mm_unpacklo_epi8(l, r), h2 = _mm_unpackhi_epi8(l, r);
++            __m128i q1 = _mm_loadu_si128((const __m128i *)qs), q2 = _mm_loadu_si128((const __m128i *)(qs + 16));
++            _mm_store_si128((__m128i *)ix, _mm_unpacklo_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 1, _mm_unpackhi_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 2, _mm_unpacklo_epi8(q2, h2));
++            _mm_store_si128((__m128i *)ix + 3, _mm_unpackhi_epi8(q2, h2));
++        }
++        __m128i ss = _mm_setzero_si128();
++        {
++            __m128i sx = _mm_loadl_epi64((const __m128i *)sc);
++            __m128i v02 =
++                _mm_or_si128(_mm_and_si128(sx, m7), _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 6), m7), 8));
++            __m128i v13 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(sx, 3), m7),
++                                       _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 9), m7), 8));
++            ss = _mm_unpacklo_epi8(v02, v13);
++            ss = _mm_add_epi8(_mm_add_epi8(ss, ss), one8);
++        }
++        for (int j = 0; j < 16; j += 8) {
++#pragma GCC unroll 16
++            for (int l = 0; l < 8; l++) {
++                int k = j + l;
++                int hi = qh[k];
++                __m128i t = _mm_set_epi64x(iq1s_grid[ix[k * 2 + 1]], iq1s_grid[ix[k * 2]]);
++                const __m128i pick = _mm_set1_epi8(k);
++                __m128i u = _mm_set1_epi8((char)hi);
++                __m128i masks = _mm_or_si128(one8, _mm_blend_epi16(u, _mm_slli_epi16(u, 4), 15));
++                __m128i factor = _mm_shuffle_epi8(ss, pick);
++                for (int w = 0; w < 3; w++) {
++                    const __m128i act = _mm_loadu_si128((const __m128i *)(y[w][i].qs + k * 16));
++                    __m128i code = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, t));
++                    __m128i d = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, masks));
++                    a[w][k & 1] = _mm_add_epi16(a[w][k & 1], code);
++                    b[w][k & 1] = _mm_add_epi16(b[w][k & 1], d);
++                }
++            }
++        }
++        for (int w = 0; w < 3; w++) {
++            for (int h2 = 0; h2 < 2; h2++) {
++                a[w][h2] = _mm_madd_epi16(a[w][h2], ones);
++                b[w][h2] = _mm_madd_epi16(b[w][h2], ones);
++            }
++            __m256 f = _mm256_set1_ps(y[w][i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
++            acc1[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(a[w][1], a[w][0]))), acc1[w]);
++            acc2[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(b[w][1], b[w][0]))), acc2[w]);
++        }
++    }
++    for (int w = 0; w < 3; w++)
++        s[w] = hsum_float_8(acc1[w]) + IQ1M_DELTA * hsum_float_8(acc2[w]);
++}
++static inline void r32_dot_multi_4(int n, float *__restrict s, const block_iq1_m *__restrict x,
++                                   const block_q8_K *const *__restrict y) {
++    const __m128i ones = _mm_set1_epi16(1);
++    const __m128i one8 = _mm_set1_epi8(1), m7 = _mm_set1_epi16(7), m77 = _mm_set1_epi8(7);
++    __m256 acc1[4], acc2[4];
++    for (int w = 0; w < 4; w++) {
++        acc1[w] = _mm256_setzero_ps();
++        acc2[w] = _mm256_setzero_ps();
++    }
++    for (int i = 0; i < n / 256; i++) {
++        uint16_t sc[4];
++        memcpy(sc, x[i].scales, 8);
++        iq1m_scale_t scale;
++        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0xf0) | ((sc[2] >> 4) & 0xf00) | (sc[3] & 0xf000);
++        const uint8_t *qs = x[i].qs, *qh = x[i].qh;
++        __m128i a[4][2], b[4][2];
++        for (int w = 0; w < 4; w++) {
++            a[w][0] = a[w][1] = b[w][0] = b[w][1] = _mm_setzero_si128();
++        }
++        __m128i h = _mm_loadu_si128((const __m128i *)qh);
++        uint16_t ix[32] __attribute__((aligned(16)));
++        {
++            __m128i l = _mm_and_si128(h, m77), r = _mm_and_si128(_mm_srli_epi16(h, 4), m77);
++            __m128i h1 = _mm_unpacklo_epi8(l, r), h2 = _mm_unpackhi_epi8(l, r);
++            __m128i q1 = _mm_loadu_si128((const __m128i *)qs), q2 = _mm_loadu_si128((const __m128i *)(qs + 16));
++            _mm_store_si128((__m128i *)ix, _mm_unpacklo_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 1, _mm_unpackhi_epi8(q1, h1));
++            _mm_store_si128((__m128i *)ix + 2, _mm_unpacklo_epi8(q2, h2));
++            _mm_store_si128((__m128i *)ix + 3, _mm_unpackhi_epi8(q2, h2));
++        }
++        __m128i ss = _mm_setzero_si128();
++        {
++            __m128i sx = _mm_loadl_epi64((const __m128i *)sc);
++            __m128i v02 =
++                _mm_or_si128(_mm_and_si128(sx, m7), _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 6), m7), 8));
++            __m128i v13 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(sx, 3), m7),
++                                       _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(sx, 9), m7), 8));
++            ss = _mm_unpacklo_epi8(v02, v13);
++            ss = _mm_add_epi8(_mm_add_epi8(ss, ss), one8);
++        }
++        for (int j = 0; j < 16; j += 8) {
++#pragma GCC unroll 16
++            for (int l = 0; l < 8; l++) {
++                int k = j + l;
++                int hi = qh[k];
++                __m128i t = _mm_set_epi64x(iq1s_grid[ix[k * 2 + 1]], iq1s_grid[ix[k * 2]]);
++                const __m128i pick = _mm_set1_epi8(k);
++                __m128i u = _mm_set1_epi8((char)hi);
++                __m128i masks = _mm_or_si128(one8, _mm_blend_epi16(u, _mm_slli_epi16(u, 4), 15));
++                __m128i factor = _mm_shuffle_epi8(ss, pick);
++                for (int w = 0; w < 4; w++) {
++                    const __m128i act = _mm_loadu_si128((const __m128i *)(y[w][i].qs + k * 16));
++                    __m128i code = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, t));
++                    __m128i d = _mm_maddubs_epi16(factor, _mm_sign_epi8(act, masks));
++                    a[w][k & 1] = _mm_add_epi16(a[w][k & 1], code);
++                    b[w][k & 1] = _mm_add_epi16(b[w][k & 1], d);
++                }
++            }
++        }
++        for (int w = 0; w < 4; w++) {
++            for (int h2 = 0; h2 < 2; h2++) {
++                a[w][h2] = _mm_madd_epi16(a[w][h2], ones);
++                b[w][h2] = _mm_madd_epi16(b[w][h2], ones);
++            }
++            __m256 f = _mm256_set1_ps(y[w][i].d * GGML_CPU_FP16_TO_FP32(scale.f16));
++            acc1[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(a[w][1], a[w][0]))), acc1[w]);
++            acc2[w] = _mm256_add_ps(_mm256_mul_ps(f, _mm256_cvtepi32_ps(MM256_SET_M128I(b[w][1], b[w][0]))), acc2[w]);
++        }
++    }
++    for (int w = 0; w < 4; w++)
++        s[w] = hsum_float_8(acc1[w]) + IQ1M_DELTA * hsum_float_8(acc2[w]);
++}
++void ggml_vec_dot_iq1_m_q8_K(int n, float *GGML_RESTRICT s, size_t bs, const void *GGML_RESTRICT vx, size_t bx,
++                             const void *GGML_RESTRICT vy, size_t by, int nrc) {
++    GGML_ASSERT(n % 256 == 0 && nrc == 1);
++    UNUSED(bs);
++    UNUSED(bx);
++    UNUSED(by);
++    *s = r32_dot(n, vx, vy, 3);
++}
++void ggml_vec_dot_iq1_m_q8_K_multi(int n, float *__restrict s, const void *__restrict vx,
++                                   const void *const *__restrict vy, int nr) {
++    const block_iq1_m *x = (const block_iq1_m *)vx;
++    if (nr == 2)
++        r32_dot_multi_2(n, s, x, (const block_q8_K *const *)vy);
++    else if (nr == 3)
++        r32_dot_multi_3(n, s, x, (const block_q8_K *const *)vy);
++    else
++        r32_dot_multi_4(n, s, x, (const block_q8_K *const *)vy);
+ }
+ 
+ void ggml_vec_dot_iq4_nl_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index 56943f0..a8c61da 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1572,6 +1572,38 @@ struct mmid_row_mapping {
+     int32_t i2;
+ };
+ 
++static void ggml_compute_forward_mul_mat_id_iq1m_multi(struct ggml_tensor *dst, const struct ggml_tensor *src0,
++                                                       const struct ggml_tensor *src1, const struct ggml_tensor *ids,
++                                                       const int64_t cur_a, const int64_t ir0_start,
++                                                       const int64_t ir0_end, const char *src0_cur,
++                                                       const struct mmid_row_mapping *matrix_rows,
++                                                       const size_t row_size, const bool src1_cont, const void *wdata,
++                                                       const int64_t nr1) {
++    GGML_TENSOR_BINARY_OP_LOCALS
++    const int64_t blck_0 = 16;
++    const void *yv[4];
++    float *dptr[4];
++    for (int64_t ir1 = 0; ir1 < nr1; ++ir1) {
++        struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1);
++        const int id = row_mapping.i1;
++        const int64_t i11 = id % ne11;
++        const int64_t i12 = row_mapping.i2;
++        yv[ir1] = (const char *)wdata + (src1_cont || src1->type != type_traits_cpu[src0->type].vec_dot_type
++                                             ? (i11 + i12 * ne11) * row_size
++                                             : (i11 * nb11 + i12 * nb12));
++        dptr[ir1] = (float *)((char *)dst->data + (id * nb1 + i12 * nb2));
++    }
++    for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
++        const int64_t nrow = MIN(ir0_end - iir0, blck_0);
++        for (int64_t r = 0; r < nrow; ++r) {
++            float s[4];
++            ggml_vec_dot_iq1_m_q8_K_multi(ne00, s, src0_cur + (iir0 + r) * nb01, yv, (int)nr1);
++            for (int64_t w = 0; w < nr1; ++w)
++                dptr[w][iir0 + r] = s[w];
++        }
++    }
++    (void)blck_0;
++}
+ static void ggml_compute_forward_mul_mat_id_one_chunk(
+     struct ggml_tensor * dst,
+     const struct ggml_tensor * src0,
+@@ -1801,7 +1833,6 @@ static void ggml_compute_forward_mul_mat_id(
+                 assert(i02 == -1 || (i02 >= 0 && i02 < n_as));
+ 
+                 if (i02 == -1) {
+-                    memset((char *) dst->data + id*nb1 + iid1*nb2, 0, ne0*sizeof(float));
+                     continue;
+                 }
+ 
+@@ -1819,6 +1850,19 @@ static void ggml_compute_forward_mul_mat_id(
+ 
+     ggml_barrier(params->threadpool);
+ 
++    // zero the output rows of negative ids in parallel across threads (disjoint rows, same result)
++    {
++        const int64_t n_id_rows = (int64_t)n_ids * ids->ne[1];
++        for (int64_t row = ith; row < n_id_rows; row += nth) {
++            const int id = (int)(row % n_ids);
++            const int64_t iid1 = row / n_ids;
++            const int32_t i02 = *(const int32_t *)((const char *)ids->data + iid1 * ids->nb[1] + id * ids->nb[0]);
++            if (i02 == -1) {
++                memset((char *)dst->data + id * nb1 + iid1 * nb2, 0, ne0 * sizeof(float));
++            }
++        }
++    }
++
+     for (int cur_a = 0; cur_a < n_as; ++cur_a) {
+         const int64_t cne1 = matrix_row_counts[cur_a];
+ 
+@@ -1871,11 +1915,13 @@ static void ggml_compute_forward_mul_mat_id(
+             const int64_t ir1_start = dr1 * ith1;
+             const int64_t ir1_end = MIN(ir1_start + dr1, nr1);
+ 
+-            ggml_compute_forward_mul_mat_id_one_chunk(
+-                dst, src0, src1, ids, cur_a,
+-                ir0_start, ir0_end, ir1_start, ir1_end,
+-                src0_cur, matrix_rows, row_size, src1_cont, wdata
+-            );
++            if (type == GGML_TYPE_IQ1_M && nr1 >= 2 && nr1 <= 4 && ir1_start == 0 && ir1_end == nr1) {
++                ggml_compute_forward_mul_mat_id_iq1m_multi(dst, src0, src1, ids, cur_a, ir0_start, ir0_end, src0_cur,
++                                                           matrix_rows, row_size, src1_cont, wdata, nr1);
++            } else {
++                ggml_compute_forward_mul_mat_id_one_chunk(dst, src0, src1, ids, cur_a, ir0_start, ir0_end, ir1_start,
++                                                          ir1_end, src0_cur, matrix_rows, row_size, src1_cont, wdata);
++            }
+ 
+             if (nth >= nchunk0 * nchunk1) {
+                 break;
+diff --git a/ggml/src/ggml-cpu/quants.h b/ggml/src/ggml-cpu/quants.h
+index f04be52..a463214 100644
+--- a/ggml/src/ggml-cpu/quants.h
++++ b/ggml/src/ggml-cpu/quants.h
+@@ -11,6 +11,8 @@
+ extern "C" {
+ #endif
+ 
++void ggml_vec_dot_iq1_m_q8_K_multi(int n, float * GGML_RESTRICT s, const void * GGML_RESTRICT vx, const void * const * GGML_RESTRICT vy, int nr);
++
+ // Quantization
+ void quantize_row_q1_0(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k);
+ void quantize_row_q2_0(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k);
+diff --git a/ggml/src/ggml-cuda/CMakeLists.txt b/ggml/src/ggml-cuda/CMakeLists.txt
+index 00d1156..b8d06b9 100644
+--- a/ggml/src/ggml-cuda/CMakeLists.txt
++++ b/ggml/src/ggml-cuda/CMakeLists.txt
+@@ -262,6 +262,16 @@ if (CUDAToolkit_FOUND)
+     endif()
+ 
+     target_compile_options(ggml-cuda PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:${CUDA_FLAGS}>")
++
++    # Both the scheduler and the model use these kernels. A separate
++    # shared library avoids a circular dependency on ggml-cuda.
++    add_library(pvc-turbo-calc SHARED ../pvc-turbo.cu)
++    target_include_directories(pvc-turbo-calc PRIVATE . .. ../../include)
++    target_compile_options(pvc-turbo-calc PRIVATE "$<$<COMPILE_LANGUAGE:CUDA>:${CUDA_FLAGS}>")
++    target_link_libraries(pvc-turbo-calc PRIVATE CUDA::cudart)
++    target_link_libraries(ggml-base PRIVATE pvc-turbo-calc)
++    target_link_libraries(ggml-cuda PRIVATE CUDA::cuda_driver)
++    install(TARGETS pvc-turbo-calc LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ else()
+     message(FATAL_ERROR "CUDA Toolkit not found")
+ endif()
+diff --git a/ggml/src/ggml-cuda/concat.cu b/ggml/src/ggml-cuda/concat.cu
+index 7391f99..ddb28ae 100644
+--- a/ggml/src/ggml-cuda/concat.cu
++++ b/ggml/src/ggml-cuda/concat.cu
+@@ -303,6 +303,35 @@ static void concat_cuda(const ggml_tensor * src0, const ggml_tensor * src1, ggml
+     }
+ }
+ 
++// Each fourth dimension slice may share its first operand (broadcast).
++static __global__ void r37_join(const uint4 *a, const uint4 *b, uint4 *z, int na, int n, size_t sa, size_t sb,
++                                size_t sz) {
++    int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n)
++        return;
++    int t = blockIdx.y;
++    z[sz * t + i] = i < na ? a[t * sa + i] : b[t * sb + i - na];
++}
++static bool r37_try(const ggml_tensor *a, const ggml_tensor *b, ggml_tensor *z, cudaStream_t st) {
++    if (a->type != GGML_TYPE_Q8_0 || z->ne[0] != 512 || z->ne[1] != 1 || z->ne[3] < 1 || z->ne[3] > 24 ||
++        a->ne[2] <= 0 || b->ne[2] <= 0 || z->ne[2] > 65536 || a->ne[2] + b->ne[2] != z->ne[2] || a->ne[3] != z->ne[3] ||
++        b->ne[3] != z->ne[3] || !ggml_is_contiguous(z))
++        return false;
++    const size_t rowsz = ggml_row_size(z->type, z->ne[0]);
++    size_t n = rowsz * z->ne[2], na = rowsz * a->ne[2];
++    if (((uintptr_t)a->data | (uintptr_t)b->data | (uintptr_t)z->data | a->nb[3] | b->nb[3] | z->nb[3] | n | na) & 15)
++        return false;
++    if (n != z->nb[3])
++        return false;
++    static int c = 0;
++    if (++c <= 4 || c == 800)
++        fprintf(stderr, "R37join %d %lld %zu %zu %zu\n", c, (long long)z->ne[3], n, na, a->nb[3]);
++    r37_join<<<dim3((n / 16 + 255) / 256, z->ne[3]), 256, 0, st>>>((const uint4 *)a->data, (const uint4 *)b->data,
++                                                                   (uint4 *)z->data, na / 16, n / 16, a->nb[3] / 16,
++                                                                   b->nb[3] / 16, z->nb[3] / 16);
++    CUDA_CHECK(cudaGetLastError());
++    return true;
++}
+ void ggml_cuda_op_concat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const ggml_tensor * src0 = dst->src[0];
+     const ggml_tensor * src1 = dst->src[1];
+@@ -326,6 +355,7 @@ void ggml_cuda_op_concat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+         GGML_ASSERT(src1->ne[0] % ggml_blck_size(src1->type) == 0);
+ 
+         // if first 3 dimensions are contiguous and ne[0] is multiple of the block size we can concat both tensors as byte tensors
++        if(dim==2&&getenv("R37")&&r37_try(src0,src1,dst,stream))return;
+         concat_cuda<uint8_t>(src0, src1, dst, dim, stream);
+     } else {
+         GGML_ASSERT(ggml_blck_size(src0->type) == 1);
+diff --git a/ggml/src/ggml-cuda/dsv4-hc.cu b/ggml/src/ggml-cuda/dsv4-hc.cu
+index 2d0b3cf..48a0c7d 100644
+--- a/ggml/src/ggml-cuda/dsv4-hc.cu
++++ b/ggml/src/ggml-cuda/dsv4-hc.cu
+@@ -139,10 +139,11 @@ static __global__ void dsv4_hc_pre_f32(
+         } else {
+             wv = weights[ih*sw0 + it*sw1];
+         }
+-        sum += xv * wv;
++        const float prod = __fmul_rn(xv, wv);
++        sum = (ih == 0) ? prod : __fadd_rn(sum, prod);
+     }
+ 
+-    dst[i0*sd0 + it*sd1] = scale * sum;
++    dst[i0*sd0 + it*sd1] = __fmul_rn(scale, sum);
+ }
+ 
+ // gated: post = gate_scale_out*sigmoid(gate_scale_in*post), the fused SCALE -> SIGMOID -> SCALE chain of qwen4exp
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 0a31c21..d9b5667 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -1953,10 +1953,98 @@ static int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggm
+ }
+ 
+ // try and fuse nodes and return the number of nodes to skip
++
++// fused hc mix affine: MUL(x, scale) -> ADD(base) -> SIGMOID -> SCALE(scale_out, bias_out)
++// matches the unfused op order with explicit rounding (no FMA contraction across MUL and ADD)
++static __global__ void dsv4_hc_mix_f32(const float *__restrict__ x, int64_t sx1, const float *__restrict__ scale,
++                                       const float *__restrict__ base, float *__restrict__ dst, int64_t ne0,
++                                       int64_t ne1, float scale_out, float bias_out) {
++    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= ne0 * ne1) {
++        return;
++    }
++    const int64_t i0 = i % ne0;
++    const int64_t i1 = i / ne0;
++    float v = __fmul_rn(x[i0 + i1 * sx1], scale[0]);
++    v = __fadd_rn(v, base[i0]);
++    const float sig = 1.0f / (1.0f + expf(-v));
++    dst[i] = __fmaf_rn(scale_out, sig, bias_out);
++}
++
++static int ggml_cuda_try_fuse_hc_mix(ggml_backend_cuda_context &ctx, ggml_cgraph *cgraph, int i) {
++    if (i + 4 >= cgraph->n_nodes) {
++        return 0;
++    }
++    static constexpr ggml_op ops[5] = {GGML_OP_MUL, GGML_OP_VIEW, GGML_OP_ADD, GGML_OP_UNARY, GGML_OP_SCALE};
++    for (int k = 0; k < 5; ++k) {
++        if (cgraph->nodes[i + k]->op != ops[k]) {
++            return 0;
++        }
++    }
++    ggml_tensor **nd = cgraph->nodes + i;
++    const ggml_tensor *mul = nd[0];
++    const ggml_tensor *basev = nd[1];
++    const ggml_tensor *add = nd[2];
++    const ggml_tensor *unary = nd[3];
++    ggml_tensor *dst = nd[4];
++
++    if (!((add->src[0] == mul && add->src[1] == basev) || (add->src[0] == basev && add->src[1] == mul)) ||
++        unary->src[0] != add || dst->src[0] != unary || ggml_get_unary_op(unary) != GGML_UNARY_OP_SIGMOID) {
++        return 0;
++    }
++    if (mul->type != GGML_TYPE_F32 || add->type != GGML_TYPE_F32 || unary->type != GGML_TYPE_F32 ||
++        dst->type != GGML_TYPE_F32 || basev->type != GGML_TYPE_F32) {
++        return 0;
++    }
++    const ggml_tensor *a = mul->src[0];
++    const ggml_tensor *b = mul->src[1];
++    if (!a || !b) {
++        return 0;
++    }
++    const ggml_tensor *data = nullptr;
++    const ggml_tensor *scale = nullptr;
++    if (a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && ggml_are_same_shape(a, dst) && b->ne[0] == 1 &&
++        b->ne[1] == 1 && b->ne[2] == 1 && b->ne[3] == 1) {
++        data = a;
++        scale = b;
++    } else if (a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && ggml_are_same_shape(b, dst) && a->ne[0] == 1 &&
++               a->ne[1] == 1 && a->ne[2] == 1 && a->ne[3] == 1) {
++        data = b;
++        scale = a;
++    } else {
++        return 0;
++    }
++    if (data->nb[0] != sizeof(float) || dst->nb[0] != sizeof(float) || !ggml_is_contiguous(dst) || dst->ne[2] != 1 ||
++        dst->ne[3] != 1 || data->ne[2] != 1 || data->ne[3] != 1 || basev->ne[0] != dst->ne[0] || basev->ne[1] != 1 ||
++        basev->ne[2] != 1 || basev->ne[3] != 1 || basev->nb[0] != sizeof(float) || !basev->view_src ||
++        ggml_backend_buffer_get_usage(basev->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS ||
++        ggml_backend_buffer_get_usage(scale->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
++        return 0;
++    }
++    const int out_idx = i + 4;
++    if (!ggml_can_fuse_subgraph(cgraph, i, 5, ops, &out_idx, 1) ||
++        !ggml_cuda_check_fusion_memory_ranges(cgraph, i, 5, &out_idx, 1)) {
++        return 0;
++    }
++    const int64_t ne0 = dst->ne[0];
++    const int64_t ne1 = dst->ne[1];
++    const int64_t n = ne0 * ne1;
++    const int block = 64;
++    const dim3 grid((n + block - 1) / block, 1, 1);
++    const ggml_cuda_kernel_launch_params lp(grid, dim3(block, 1, 1), 0, ctx.stream());
++    ggml_cuda_kernel_launch(dsv4_hc_mix_f32, lp, (const float *)data->data, (int64_t)(data->nb[1] / sizeof(float)),
++                            (const float *)scale->data, (const float *)basev->data, (float *)dst->data, ne0, ne1,
++                            ggml_get_op_params_f32(dst, 0), ggml_get_op_params_f32(dst, 1));
++    return 4;
++}
++
+ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+     if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
+         return n;
+     }
++    if (int n = ggml_cuda_try_fuse_hc_mix(*cuda_ctx, cgraph, i)) {
++        return n;
++    }
+ 
+     ggml_tensor * node = cgraph->nodes[i];
+ 
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index fbac41f..ab2fa5b 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1,3 +1,4 @@
++#include "../pvc-turbo.h"
+ #include "ggml-cuda.h"
+ #include "ggml-impl.h"
+ #include "ggml-backend-impl.h"
+@@ -93,6 +94,11 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <string>
++#include <thread>
++#include <algorithm>
++#include <chrono>
++#include <pthread.h>
++#include <sched.h>
+ #include <vector>
+ 
+ #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+@@ -1913,6 +1919,54 @@ struct batched_mul_mat_traits<GGML_TYPE_F16> {
+     static inline auto convert_nc(ggml_type src_type) { return ggml_get_to_fp16_nc_cuda(src_type); }
+ };
+ 
++__device__ float g_hc_mix_part[40 * 24 * 4];
++__global__ __launch_bounds__(128) void hc_mix_part_kernel(const float *__restrict__ W, const float *__restrict__ x) {
++    constexpr int M = 24, N = 4, K = 20480, CH = 512, TILE = 128, PAD = 4, STRIDE = TILE + PAD;
++    __shared__ __align__(16) float sW[M][STRIDE];
++    __shared__ __align__(16) float sX[N][STRIDE];
++    const int z = blockIdx.z;
++    const int tid = threadIdx.x;
++    const int kz = z * CH;
++    const int j = tid >> 2;
++    const int i = tid & 3;
++    float acc = 0.f;
++    for (int kt = 0; kt < CH; kt += TILE) {
++        const int kbase = kz + kt;
++#pragma unroll
++        for (int t = tid; t < M * (TILE / 4); t += 128) {
++            const int jj = t >> 5;
++            const int c = t & 31;
++            *((float4 *)&sW[jj][c * 4]) = *((const float4 *)(W + (size_t)jj * K + kbase) + c);
++        }
++#pragma unroll
++        for (int t = tid; t < N * (TILE / 4); t += 128) {
++            const int ii = t >> 5;
++            const int c = t & 31;
++            *((float4 *)&sX[ii][c * 4]) = *((const float4 *)(x + (size_t)ii * K + kbase) + c);
++        }
++        __syncthreads();
++        if (tid < M * N) {
++#pragma unroll 8
++            for (int kk = 0; kk < TILE; kk++)
++                acc = __fmaf_rn(sW[j][kk], sX[i][kk], acc);
++        }
++        __syncthreads();
++    }
++    if (tid < M * N)
++        g_hc_mix_part[(size_t)z * M * N + i * M + j] = acc;
++}
++__global__ void hc_mix_red_kernel(float *__restrict__ out) {
++    constexpr int M = 24, N = 4, NZ = 40;
++    int t = threadIdx.x;
++    if (t >= M * N)
++        return;
++    float a = 0.f;
++#pragma unroll
++    for (int z = 0; z < NZ; z++)
++        a = __fadd_rn(a, g_hc_mix_part[(size_t)z * M * N + t]);
++    out[t] = a;
++}
++
+ template<ggml_type compute_type>
+ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+     using traits = batched_mul_mat_traits<compute_type>;
+@@ -2038,6 +2092,17 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
+         }
+     }
+ 
++    if (compute_type == GGML_TYPE_F32 && src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F32 &&
++        dst->type == GGML_TYPE_F32 && ne00 == 20480 && ne01 == 24 && ne02 == 1 && ne03 == 1 && ne10 == 20480 &&
++        ne11 == 4 && ne12 == 1 && ne13 == 1 && s01 == 20480 && s11 == 20480 && ldc == 24 && ggml_is_contiguous(src0) &&
++        ggml_is_contiguous(src1) && ggml_is_contiguous(dst) && (((uintptr_t)src0->data) & 15) == 0 &&
++        (((uintptr_t)src1->data) & 15) == 0) {
++        hc_mix_part_kernel<<<dim3(1, 1, 40), 128, 0, main_stream>>>((const float *)src0->data,
++                                                                    (const float *)src1->data);
++        hc_mix_red_kernel<<<1, 96, 0, main_stream>>>((float *)dst_ddf);
++        return;
++    }
++
+     GGML_ASSERT(ne12 % ne02 == 0);
+     GGML_ASSERT(ne13 % ne03 == 0);
+ 
+@@ -2975,12 +3040,174 @@ static void ggml_backend_cuda_free(ggml_backend_t backend) {
+     delete backend;
+ }
+ 
++static void r11_pin_worker(int cpu) {
++    cpu_set_t set;
++    CPU_ZERO(&set);
++    CPU_SET(cpu, &set);
++    pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
++}
++struct R11StagePool {
++    static constexpr int NT = 8;
++    std::thread th[NT];
++    std::mutex m;
++    std::condition_variable cv, done_cv;
++    const char *src = nullptr;
++    char *dst = nullptr;
++    size_t size = 0;
++    int gen = 0, done = 0;
++    bool stop = false;
++    R11StagePool() {
++        for (int t = 0; t < NT; ++t) {
++            th[t] = std::thread([this, t]() {
++                r11_pin_worker(20 + t);
++                int my = 0;
++                for (;;) {
++                    const char *s;
++                    char *d;
++                    size_t sz, a, b;
++                    {
++                        std::unique_lock<std::mutex> lk(m);
++                        cv.wait(lk, [&]() { return stop || gen != my; });
++                        if (stop)
++                            return;
++                        my = gen;
++                        s = src;
++                        d = dst;
++                        sz = size;
++                        const size_t chunk = (sz + NT - 1) / NT;
++                        a = (size_t)t * chunk;
++                        b = std::min(sz, a + chunk);
++                    }
++                    if (a < b)
++                        memcpy(d + a, s + a, b - a);
++                    {
++                        std::lock_guard<std::mutex> lk(m);
++                        if (++done == NT)
++                            done_cv.notify_one();
++                    }
++                }
++            });
++        }
++    }
++    ~R11StagePool() {
++        {
++            std::lock_guard<std::mutex> lk(m);
++            stop = true;
++        }
++        cv.notify_all();
++        for (auto &x : th)
++            if (x.joinable())
++                x.join();
++    }
++    void run(char *d, const char *s, size_t sz) {
++        {
++            std::lock_guard<std::mutex> lk(m);
++            dst = d;
++            src = s;
++            size = sz;
++            done = 0;
++            ++gen;
++        }
++        cv.notify_all();
++        std::unique_lock<std::mutex> lk(m);
++        done_cv.wait(lk, [&]() { return done == NT; });
++    }
++};
++static R11StagePool &r11_stage_pool() {
++    static R11StagePool p;
++    return p;
++}
++static void r11_pin_copy(void *dst, const void *src, size_t size) {
++    auto t0 = std::chrono::steady_clock::now();
++    if (size >= (1u << 20))
++        r11_stage_pool().run((char *)dst, (const char *)src, size);
++    else
++        memcpy(dst, src, size);
++    static long long ns = 0;
++    static long long calls = 0;
++    ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
++    if (++calls % 400 == 0)
++        fprintf(stderr, "R11T %lld %lld\n", calls, ns / 1000);
++}
++extern "C" void *r11_backend_stream(ggml_backend_t backend) {
++    ggml_backend_cuda_context *cuda_ctx = (ggml_backend_cuda_context *)backend->context;
++    return (void *)cuda_ctx->stream();
++}
++extern "C" int r11_backend_device(ggml_backend_t backend) {
++    ggml_backend_cuda_context *cuda_ctx = (ggml_backend_cuda_context *)backend->context;
++    return cuda_ctx->device;
++}
+ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
+     ggml_backend_buffer_t buf = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+ 
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+ 
++    static const bool sparse = getenv("R11_SPARSE") != nullptr;
++    static const bool pin = getenv("R11_PIN") != nullptr;
++    if (sparse && offset == 0 && tensor->ne[0] == 5120 && tensor->ne[1] == 6 && tensor->ne[2] <= 4 &&
++        tensor->ne[3] == 1 && tensor->type == GGML_TYPE_F32 && size == ggml_nbytes(tensor) &&
++        ggml_is_contiguous(tensor)) {
++        constexpr size_t row = 5120 * 4;
++        static const unsigned char zero[row] = {};
++        const unsigned char *p = (const unsigned char *)data;
++        int n = size / row;
++        uint32_t mask = 0;
++        for (int i = 0; i < n; ++i)
++            if (memcmp(p + i * row, zero, row))
++                mask |= 1u << i;
++        int keep = __builtin_popcount(mask);
++        static long long seen = 0, possible = 0, sent = 0;
++        seen++;
++        possible += size;
++        if (keep <= n / 2) {
++            CUDA_CHECK(cudaMemsetAsync(tensor->data, 0, size, cuda_ctx->stream()));
++            for (int i = 0; i < n;) {
++                if (!(mask & (1u << i))) {
++                    ++i;
++                    continue;
++                }
++                int j = i + 1;
++                while (j < n && (mask & (1u << j)))
++                    ++j;
++                CUDA_CHECK(cudaMemcpyAsync((char *)tensor->data + i * row, p + i * row, (j - i) * row,
++                                           cudaMemcpyHostToDevice, cuda_ctx->stream()));
++                i = j;
++            }
++            sent += keep * row;
++        } else
++            sent += size;
++        if (seen <= 2 || seen % 400 == 0)
++            fprintf(stderr, "R11S %lld %lld %lld %s\n", seen, possible, sent, tensor->name);
++        if (keep <= n / 2)
++            return;
++    }
++    if (pin && size >= (2u << 20) && size <= (4u << 20) && !strncmp(tensor->name, "moe_cache.", 10)) {
++        struct staging {
++            char *p = nullptr;
++            cudaEvent_t end = nullptr;
++        };
++        static thread_local staging ring[GGML_CUDA_MAX_DEVICES][16];
++        static thread_local unsigned cur[GGML_CUDA_MAX_DEVICES] = {};
++        int dev = cuda_ctx->device;
++        ggml_cuda_set_device(dev);
++        auto &r = ring[dev][cur[dev]++ % 16];
++        if (!r.p) {
++            CUDA_CHECK(cudaHostAlloc(&r.p, 4u << 20, cudaHostAllocDefault));
++            CUDA_CHECK(cudaEventCreateWithFlags(&r.end, cudaEventDisableTiming));
++        } else
++            CUDA_CHECK(cudaEventSynchronize(r.end));
++        r11_pin_copy(r.p, data, size);
++        CUDA_CHECK(
++            cudaMemcpyAsync((char *)tensor->data + offset, r.p, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
++        CUDA_CHECK(cudaEventRecord(r.end, cuda_ctx->stream()));
++        static long long seen = 0, bytes = 0;
++        ++seen;
++        bytes += size;
++        if (seen <= 2 || seen % 400 == 0)
++            fprintf(stderr, "R11P %lld %lld %s\n", seen, bytes, tensor->name);
++        return;
++    }
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
+ }
+ 
+@@ -3096,7 +3323,32 @@ static bool ggml_cuda_graph_debug_enabled() {
+     return enabled;
+ }
+ 
++static int r22_kind(const ggml_tensor *w) {
++    if (w && w->type == GGML_TYPE_Q5_K && w->ne[0] == 4096 && w->ne[1] == 1024 && w->ne[2] == 8 && w->ne[3] == 1 &&
++        ggml_is_contiguous(w))
++        return 8;
++    if (!w || w->type != GGML_TYPE_Q5_K || w->ne[2] != 1 || w->ne[3] != 1 || !ggml_is_contiguous(w))
++        return 0;
++    int k = w->ne[0], r = w->ne[1];
++    if (k == 5120 && r == 129280)
++        return 1;
++    if (k == 1280 && r == 32768)
++        return 2;
++    if (k == 8192 && r == 5120)
++        return 4;
++    return 0;
++}
++static int r22_mask() {
++    static const int mask = getenv("R22_MASK") ? atoi(getenv("R22_MASK")) : 0;
++    return mask;
++}
+ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
++    if (r22_mask())
++        for (int i = 0; i < cgraph->n_nodes; i++) {
++            auto *n = cgraph->nodes[i];
++            if (n->op == GGML_OP_MUL_MAT && n->ne[1] >= 2 && n->ne[1] <= 4 && (r22_kind(n->src[0]) & r22_mask()))
++                return false;
++        }
+ 
+     bool use_cuda_graph = true;
+     // Loop over nodes in GGML graph to obtain info needed for CUDA graph
+@@ -3514,7 +3766,11 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
+     ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
+ 
+     if (graph->instances.empty()) {
+-        if (ggml_cuda_info().devices[cuda_ctx->device].cc < GGML_CUDA_CC_VOLTA) {
++        static const bool allow_old = [] {
++            const char *s = getenv("GGML_CUDA_GRAPHS_BELOW_AMPERE");
++            return s && s[0] && s[0] != '0';
++        }();
++        if (!allow_old && ggml_cuda_info().devices[cuda_ctx->device].cc < GGML_CUDA_CC_VOLTA) {
+             if (!graph->disable_due_to_gpu_arch && ggml_cuda_graph_debug_enabled()) {
+                 GGML_LOG_DEBUG("%s: disabling CUDA graphs due to GPU architecture\n", __func__);
+             }
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index 5a4a610..7f5698a 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -2,6 +2,7 @@
+ #include "quantize.cuh"
+ #include "unary.cuh"
+ #include "vecdotq.cuh"
++#include <cuda.h>
+ 
+ #include <cstdint>
+ #include <type_traits>
+@@ -1546,6 +1547,212 @@ static void mul_mat_vec_q_switch_type(
+     }
+ }
+ 
++static int r22_kind(const ggml_tensor *w) {
++    if (w && w->type == GGML_TYPE_Q5_K && w->ne[0] == 4096 && w->ne[1] == 1024 && w->ne[2] == 8 && w->ne[3] == 1 &&
++        ggml_is_contiguous(w))
++        return 8;
++    if (!w || w->type != GGML_TYPE_Q5_K || w->ne[2] != 1 || w->ne[3] != 1 || !ggml_is_contiguous(w))
++        return 0;
++    int k = w->ne[0], r = w->ne[1];
++    if (k == 5120 && r == 129280)
++        return 1;
++    if (k == 1280 && r == 32768)
++        return 2;
++    if (k == 8192 && r == 5120)
++        return 4;
++    return 0;
++}
++static int r22_mask() {
++    static const int mask = getenv("R22_MASK") ? atoi(getenv("R22_MASK")) : 0;
++    static const bool supported = !mask || ggml_backend_cuda_get_device_count() == 4;
++    GGML_ASSERT(supported);
++    return mask;
++}
++#include <map>
++namespace {
++struct R22card {
++    cudaStream_t stream;
++    cudaEvent_t ready;
++    void *y, *host;
++    float *z;
++};
++struct R22group {
++    bool init;
++    R22card card[4];
++    void *act;
++    int calls[16];
++    CUcontext ctx[4];
++};
++#define CKU(x)                                                                                                         \
++    do {                                                                                                               \
++        CUresult _r = (x);                                                                                             \
++        if (_r != CUDA_SUCCESS) {                                                                                      \
++            const char *_s = nullptr;                                                                                  \
++            cuGetErrorString(_r, &_s);                                                                                 \
++            fprintf(stderr, "R22 CUERR %d %s\n", __LINE__, _s ? _s : "?");                                             \
++            exit(2);                                                                                                   \
++        }                                                                                                              \
++    } while (0)
++struct R22weights {
++    void *w[4];
++    int k, r;
++};
++static thread_local R22group r22group[4] = {};
++static thread_local std::map<const void *, R22weights> r22weights;
++static void r22_init(R22group &p, int owner) {
++    CUDA_CHECK(cudaHostAlloc(&p.act, 128 * 1024, cudaHostAllocPortable));
++    for (int j = 0; j < 4; j++) {
++        CUDA_CHECK(cudaSetDevice(j));
++        R22card &c = p.card[j];
++        CUDA_CHECK(cudaEventCreateWithFlags(&c.ready, cudaEventDisableTiming));
++        CKU(cuCtxGetCurrent(&p.ctx[j]));
++        if (j == owner)
++            continue;
++        CUDA_CHECK(cudaStreamCreateWithFlags(&c.stream, cudaStreamNonBlocking));
++        CUDA_CHECK(cudaHostAlloc(&c.host, 600 * 1024, cudaHostAllocPortable));
++        CUDA_CHECK(cudaMalloc(&c.y, 128 * 1024));
++        CUDA_CHECK(cudaMalloc(&c.z, 600 * 1024));
++    }
++    CUDA_CHECK(cudaSetDevice(owner));
++    p.init = true;
++}
++static bool r22_mul(const ggml_tensor *x, const void *y, float *z, int cols, int ys, int zs, cudaStream_t stream) {
++    const int kind = r22_kind(x);
++    if (!(kind & r22_mask()) || cols < 2 || cols > 4 || zs < x->ne[1] || !x->buffer ||
++        ggml_backend_buffer_get_usage(x->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS)
++        return false;
++    cudaStreamCaptureStatus capture;
++    CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
++    if (capture != cudaStreamCaptureStatusNone)
++        return false;
++    int owner = 0;
++    CUDA_CHECK(cudaGetDevice(&owner));
++    GGML_ASSERT(owner >= 0 && owner < 4);
++    auto &p = r22group[owner];
++    if (!p.init)
++        r22_init(p, owner);
++    const bool groups = kind == 8;
++    int k = x->ne[0], r = x->ne[1], rows = groups ? r * 2 : r / 4;
++    auto &weights = r22weights[x->data];
++    if (!weights.w[owner]) {
++        GGML_ASSERT(r22weights.size() <= 150);
++        weights.k = k;
++        weights.r = r;
++        weights.w[owner] = x->data;
++        size_t bytes = ggml_nbytes(x) / 4;
++        void *staging = nullptr;
++        CUDA_CHECK(cudaHostAlloc(&staging, bytes, cudaHostAllocPortable));
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++        for (int i = 1; i <= 3; i++) {
++            int g = (owner + i) % 4;
++            CUDA_CHECK(cudaSetDevice(owner));
++            CUDA_CHECK(cudaMemcpy(staging, (const char *)x->data + i * bytes, bytes, cudaMemcpyDeviceToHost));
++            CUDA_CHECK(cudaSetDevice(g));
++            CUDA_CHECK(cudaMalloc(&weights.w[g], bytes));
++            CUDA_CHECK(cudaMemcpy(weights.w[g], staging, bytes, cudaMemcpyHostToDevice));
++            CUDA_CHECK(cudaDeviceSynchronize());
++        }
++        CUDA_CHECK(cudaSetDevice(owner));
++        CUDA_CHECK(cudaFreeHost(staging));
++        fprintf(stderr, "R22W %d %d %d %zu %s\n", owner, k, r, bytes, x->name);
++    }
++    GGML_ASSERT(weights.k == k && weights.r == r && weights.w[owner] == x->data);
++    if (p.calls[kind]++ == 0)
++        fprintf(stderr, "R22H %d %d %d %d %d %d\n", owner, k, r, cols, ys, zs);
++    const size_t n = cols * ys * sizeof(block_q8_1) * (groups ? 2 : 1);
++    GGML_ASSERT(n <= 128 * 1024 && cols * rows * sizeof(float) <= 600 * 1024 && rows % 2 == 0);
++    CKU(cuCtxSetCurrent(p.ctx[owner]));
++    CUstream owner_stream = (CUstream)stream;
++    if (groups) {
++        GGML_ASSERT(3 * n <= 128 * 1024 && zs == 1024 && k == 4096 && rows == 2048);
++        CKU(cuMemcpyDtoHAsync(p.act, (CUdeviceptr)((const char *)y + n), 3 * n, owner_stream));
++        static bool first = true;
++        if (first) {
++            first = false;
++            fprintf(stderr, "R29group %s %d %d %zu\n", x->name, cols, zs, n);
++        }
++    } else
++        CKU(cuMemcpyDtoHAsync(p.act, (CUdeviceptr)y, n, owner_stream));
++    CKU(cuEventRecord((CUevent)p.card[owner].ready, owner_stream));
++    uint3 one = init_fastdiv_values(1);
++    dim3 th(32, 4);
++    for (int h = 0; h < 4; h++) {
++        int g = (owner + h) % 4;
++        auto &c = p.card[g];
++        cudaStream_t s = h ? c.stream : stream;
++        CUstream cs = (CUstream)s;
++        if (h) {
++            CUDA_CHECK(cudaSetDevice(g));
++            CKU(cuCtxSetCurrent(p.ctx[g]));
++            CKU(cuStreamWaitEvent(cs, (CUevent)p.card[owner].ready, 0));
++            CKU(cuMemcpyHtoDAsync((CUdeviceptr)c.y, (const void *)((const char *)p.act + (groups ? (h - 1) * n : 0)), n,
++                                  cs));
++        }
++        if (groups) {
++#define GROUP(C)                                                                                                       \
++    mul_mat_vec_q<GGML_TYPE_Q5_K, C, false>                                                                            \
++        <<<dim3(512, 2), th, 0, s>>>(weights.w[g], h ? c.y : y, nullptr, {}, h ? c.z : z, k, one, k / 256, ys, 1024,   \
++                                     one, 1024 * (k / 256), C * ys, C * 1024, one, 0, 0, 0, 0)
++            switch (cols) {
++            case 2:
++                GROUP(2);
++                break;
++            case 3:
++                GROUP(3);
++                break;
++            case 4:
++                GROUP(4);
++                break;
++            }
++#undef GROUP
++        } else {
++#define R22CALL(C)                                                                                                     \
++    mul_mat_vec_q<GGML_TYPE_Q5_K, C, false><<<rows / 2, th, 0, s>>>(weights.w[g], h ? c.y : y, nullptr, {},            \
++                                                                    h ? c.z : z, k, one, k / 256, ys, h ? rows : zs,   \
++                                                                    one, 0, 0, 0, one, 0, 0, 0, 0)
++            switch (cols) {
++            case 2:
++                R22CALL(2);
++                break;
++            case 3:
++                R22CALL(3);
++                break;
++            case 4:
++                R22CALL(4);
++                break;
++            }
++#undef R22CALL
++        }
++        CUDA_CHECK(cudaGetLastError());
++        if (h) {
++            CKU(cuMemcpyDtoHAsync(c.host, (CUdeviceptr)c.z, cols * rows * sizeof(float), cs));
++            CKU(cuEventRecord((CUevent)c.ready, cs));
++        }
++    }
++    CUDA_CHECK(cudaSetDevice(owner));
++    CKU(cuCtxSetCurrent(p.ctx[owner]));
++    for (int h = 1; h < 4; h++) {
++        auto &c = p.card[(owner + h) % 4];
++        CKU(cuStreamWaitEvent(owner_stream, (CUevent)c.ready, 0));
++        if (groups)
++            CKU(cuMemcpyHtoDAsync((CUdeviceptr)(z + h * rows * cols), c.host, rows * cols * sizeof(float),
++                                  owner_stream));
++        else {
++            CUDA_MEMCPY2D mp = {};
++            mp.srcMemoryType = CU_MEMORYTYPE_HOST;
++            mp.srcHost = c.host;
++            mp.srcPitch = rows * 4;
++            mp.dstMemoryType = CU_MEMORYTYPE_DEVICE;
++            mp.dstDevice = (CUdeviceptr)(z + h * rows);
++            mp.dstPitch = zs * 4;
++            mp.WidthInBytes = rows * 4;
++            mp.Height = cols;
++            CKU(cuMemcpy2DAsync(&mp, owner_stream));
++        }
++    }
++    return true;
++}
++} // namespace
+ void ggml_cuda_mul_mat_vec_q(
+         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
+         const ggml_cuda_mm_fusion_args_host * fusion) {
+@@ -1672,6 +1879,9 @@ void ggml_cuda_mul_mat_vec_q(
+ 
+     const int64_t ids_stride = ids ? ids->nb[1] / ggml_type_size(ids->type) : 0;
+ 
++    if(r22_mask() && !ids && !fusion && ne03==1 && ne13==1 && ne3==1 &&
++       ((ne02==1 && ne12==1 && ne2==1)||(ne02==8 && ne12==8 && ne2==8 && ne01==1024 && ne00==4096 && s1==1024 && s2==1024*ne1 && ggml_is_contiguous(dst))) && dst->type==GGML_TYPE_F32 && nb0==4 &&
++       r22_mul(src0,src1_q8_1.get(),dst_d,ncols_dst,s11,s1,stream))return;
+     mul_mat_vec_q_switch_type(
+         src0->data, src0->type, src1_q8_1.get(), ids_d, fusion_local, dst_d, ne00,
+         ne01,              ncols_dst,     s01, stride_col_y,     stride_col_dst,
+diff --git a/ggml/src/pvc-turbo.cu b/ggml/src/pvc-turbo.cu
+new file mode 100644
+index 0000000..e7b476c
+--- /dev/null
++++ b/ggml/src/pvc-turbo.cu
+@@ -0,0 +1,1149 @@
++// Routed expert kernels for the four-device DeepSeek 4.1 Flash profile.
++#include "pvc-turbo.h"
++#include "unary.cuh"
++#include "vecdotq.cuh"
++#include <array>
++#include <fstream>
++#include <iostream>
++#include <random>
++#include <vector>
++#include <chrono>
++#include <algorithm>
++#include <cstring>
++#include <cmath>
++#include <numeric>
++#include <cstdlib>
++#define CK(x)                                                                                                          \
++    do {                                                                                                               \
++        cudaError_t rc = (x);                                                                                          \
++        if (rc != cudaSuccess) {                                                                                       \
++            fprintf(stderr, "%d %s %s\n", __LINE__, #x, cudaGetErrorString(rc));                                       \
++            exit(2);                                                                                                   \
++        }                                                                                                              \
++    } while (0)
++#define NEED(x)                                                                                                        \
++    do {                                                                                                               \
++        if (!(x)) {                                                                                                    \
++            fprintf(stderr, "line %d failed %s\n", __LINE__, #x);                                                      \
++            exit(3);                                                                                                   \
++        }                                                                                                              \
++    } while (0)
++using namespace std;
++constexpr int D = 5120, H = 2304, K = 6, N = 24, P = N * K;
++constexpr int GH = P * H;
++struct Job {
++    const char *w[3];
++    int t, u, j;
++}; // expert, source tokens, local result position
++struct Route {
++    int id[P];
++    float scale[P];
++};
++template <class T> T *mem(size_t n) {
++    T *p;
++    CK(cudaMalloc(&p, n * sizeof(T)));
++    return p;
++}
++template <class T> T *host(size_t n) {
++    T *p;
++    CK(cudaHostAlloc(&p, n * sizeof(T), cudaHostAllocPortable));
++    return p;
++}
++__global__ void pack(const float *x, block_q8_1 *y, int n) {
++    int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n)
++        return;
++    float a = x[i], mx = warp_reduce_max<32>(fabsf(a)), d = mx / 127.f;
++    int8_t q = mx == 0 ? 0 : roundf(a / d);
++    int s = warp_reduce_sum<32, true>((int)q);
++    y[i / 32].qs[i % 32] = q;
++    if (!(i % 32))
++        y[i / 32].ds = make_half2(d, d * s);
++}
++__global__ void glu(float *gate, const float *up, int n, float limit) {
++    int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i < n)
++        gate[i] = ggml_cuda_op_swiglu_clamp_single(gate[i], up[i], limit);
++}
++__global__ void glu_pack(const float *gate, const float *up, block_q8_1 *y, int n, float limit) {
++    int i = blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= n)
++        return;
++    float a = ggml_cuda_op_swiglu_clamp_single(gate[i], up[i], limit);
++    float mx = warp_reduce_max<32>(fabsf(a)), d = mx / 127.f;
++    int8_t q = mx == 0 ? 0 : roundf(a / d);
++    int s = warp_reduce_sum<32, true>((int)q);
++    y[i / 32].qs[i % 32] = q;
++    if (!(i % 32))
++        y[i / 32].ds = make_half2(d, d * s);
++}
++__global__ void merge(const float *y, const Route *r, const int *order, float *out, int n) {
++    int i = blockDim.x * blockIdx.x + threadIdx.x;
++    if (i >= n * D)
++        return;
++    float acc = 0;
++#pragma unroll
++    for (int k = 0; k < K; k++) {
++        int j = i / D * K + k;
++        acc = __fadd_rn(acc, __fmul_rn(r->scale[j], y[order[j] * D + i % D]));
++    }
++    out[i] = acc;
++}
++template <int Q> __device__ __forceinline__ float dot(const void *x, const block_q8_1 *y, int ix, int q) {
++    if constexpr (Q == 29)
++        return vec_dot_iq1_m_q8_1(x, y, ix, q);
++    if constexpr (Q == 16)
++        return vec_dot_iq2_xxs_q8_1(x, y, ix, q);
++    if constexpr (Q == 17)
++        return vec_dot_iq2_xs_q8_1(x, y, ix, q);
++}
++
++__device__ __forceinline__ uint2 mk1(int idx) {
++    unsigned v = iq1s_grid_gpu[idx & 2047];
++    unsigned offset = (idx & 2048) ? 0x77777777 : 0x79797979;
++    return make_uint2((((v & 0x0f0f0f0f) << 3) + offset) ^ 0x80808080,
++                      ((((v >> 4) & 0x0f0f0f0f) << 3) + offset) ^ 0x80808080);
++}
++__device__ __forceinline__ uint2 mk1sm(int idx, const uint32_t *grid) {
++    unsigned v = grid[idx & 2047];
++    unsigned offset = (idx & 2048) ? 0x77777777 : 0x79797979;
++    return make_uint2((((v & 0x0f0f0f0f) << 3) + offset) ^ 0x80808080,
++                      ((((v >> 4) & 0x0f0f0f0f) << 3) + offset) ^ 0x80808080);
++}
++
++__device__ __forceinline__ int bfe_s8(int x, int pos) {
++    int r;
++    asm("bfe.s32 %0, %1, %2, 8;" : "=r"(r) : "r"(x), "r"(pos));
++    return r;
++}
++__device__ __forceinline__ int dot4_bfe(int mm, short x0, short x1, short x2, short x3, int acc) {
++    short w0 = (short)bfe_s8(mm, 0), w1 = (short)bfe_s8(mm, 8), w2 = (short)bfe_s8(mm, 16), w3 = (short)bfe_s8(mm, 24);
++    acc += (int)w0 * (int)x0;
++    acc += (int)w1 * (int)x1;
++    acc += (int)w2 * (int)x2;
++    acc += (int)w3 * (int)x3;
++    return acc;
++}
++__device__ __forceinline__ uint32_t unpack8(uint32_t v8) {
++    uint32_t p = __popc(v8) & 1;
++    return v8 ^ (p << 7);
++}
++__device__ __forceinline__ uint32_t signmask4(uint32_t n) {
++    uint32_t x = (n | (n << 14)) & 0x00030003u;
++    x = (x | (x << 7)) & 0x01010101u;
++    return (x << 8) - x;
++}
++__device__ __forceinline__ uint32_t signed4(uint32_t g, uint32_t mask) {
++    return (g ^ mask) + (mask & 0x01010101u);
++}
++__device__ __forceinline__ uint2 shmem_masks(uint32_t v8, const uint32_t *sm) {
++    uint32_t s8 = unpack8(v8);
++    return make_uint2(sm[s8 & 0xf], sm[s8 >> 4]);
++}
++template <bool down, int W, int RPW>
++__global__ void proj29_v3(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    __shared__ uint32_t smgrid[2048];
++    {
++        int tid = threadIdx.y * 32 + threadIdx.x;
++        for (int i = tid; i < 2048; i += 128)
++            smgrid[i] = iq1s_grid_gpu[i];
++        __syncthreads();
++    }
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq1_m *x = (const block_iq1_m *)work.w[m];
++    float sum[W][RPW];
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++)
++            sum[w][r] = 0.f;
++    int lane = threadIdx.x, q = lane % 8;
++    for (int k = lane / 8; k < blocks; k += 4) {
++#pragma unroll
++        for (int w = 0; w < W; w++) {
++            int token = down ? work.j + w : (w == 0 ? work.t : work.u);
++            const block_q8_1 &act = y[token * (cols / 32) + 8 * k + q];
++            const uint32_t *aq = (const uint32_t *)act.qs;
++            float actds = __low2float(act.ds);
++            uint32_t u[8];
++#pragma unroll
++            for (int i = 0; i < 8; i++)
++                u[i] = aq[i];
++            uint32_t raw[RPW];
++            int h[RPW];
++            uint64_t s64[RPW];
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                const block_iq1_m *b = x + base + r * blocks + k;
++                raw[r] = get_int_b4(b->qs, q);
++                h[r] = ((const uint16_t *)b->qh)[q];
++                s64[r] = *(const uint64_t *)b->scales;
++            }
++            int s0[RPW], s1[RPW];
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                s0[r] = 0;
++                s1[r] = 0;
++            }
++#pragma unroll
++            for (int kk = 0; kk < 4; kk++) {
++                int ua = (int)u[2 * kk], ub = (int)u[2 * kk + 1];
++                short x0 = (short)bfe_s8(ua, 0), x1 = (short)bfe_s8(ua, 8), x2 = (short)bfe_s8(ua, 16),
++                      x3 = (short)bfe_s8(ua, 24);
++                short x4 = (short)bfe_s8(ub, 0), x5 = (short)bfe_s8(ub, 8), x6 = (short)bfe_s8(ub, 16),
++                      x7 = (short)bfe_s8(ub, 24);
++#pragma unroll
++                for (int r = 0; r < RPW; r++) {
++                    int j = ((raw[r] >> (8 * kk)) & 255) | (((h[r] >> (4 * kk)) & 15) << 8);
++                    uint2 mm = mk1sm(j, smgrid);
++                    int a = dot4_bfe((int)mm.x, x0, x1, x2, x3, (kk < 2) ? s0[r] : s1[r]);
++                    a = dot4_bfe((int)mm.y, x4, x5, x6, x7, a);
++                    if (kk < 2)
++                        s0[r] = a;
++                    else
++                        s1[r] = a;
++                }
++            }
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                uint16_t sc0 = (uint16_t)(s64[r]), sc1 = (uint16_t)(s64[r] >> 16), sc2 = (uint16_t)(s64[r] >> 32),
++                         sc3 = (uint16_t)(s64[r] >> 48);
++                uint16_t scq;
++                switch (q >> 1) {
++                case 0:
++                    scq = sc0;
++                    break;
++                case 1:
++                    scq = sc1;
++                    break;
++                case 2:
++                    scq = sc2;
++                    break;
++                default:
++                    scq = sc3;
++                }
++                int shift = scq >> (6 * (q & 1));
++                iq1m_scale_t scale;
++                scale.u16 = (sc0 >> 12) | ((sc1 >> 8) & 0xf0) | ((sc2 >> 4) & 0xf00) | (sc3 & 0xf000);
++                const float d = __half2float(scale.f16) * actds;
++                sum[w][r] += d * ((s0[r] * ((shift & 7) * 2 + 1) + s1[r] * (((shift >> 3) & 7) * 2 + 1)) * .125f);
++            }
++        }
++    }
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++) {
++            float v = warp_reduce_sum<32>(sum[w][r]);
++            if (lane == 0)
++                zo[(work.j + w) * rows + rr + r] = v;
++        }
++}
++template <bool down, int RPW>
++__global__ void proj29_w2o(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq1_m *x = (const block_iq1_m *)work.w[m];
++    float sum0[RPW], sum1[RPW];
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        sum0[r] = 0.f;
++        sum1[r] = 0.f;
++    }
++    int lane = threadIdx.x, q = lane % 8;
++    for (int k = lane / 8; k < blocks; k += 4) {
++        int tok0 = down ? work.j : work.t;
++        int tok1 = down ? work.j + 1 : work.u;
++        const block_q8_1 &a0 = y[tok0 * (cols / 32) + 8 * k + q];
++        const block_q8_1 &a1 = y[tok1 * (cols / 32) + 8 * k + q];
++        const uint32_t *aq0 = (const uint32_t *)a0.qs;
++        const uint32_t *aq1 = (const uint32_t *)a1.qs;
++        uint32_t u0[8], u1[8];
++#pragma unroll
++        for (int i = 0; i < 8; i++) {
++            u0[i] = aq0[i];
++            u1[i] = aq1[i];
++        }
++        float ads0 = __low2float(a0.ds), ads1 = __low2float(a1.ds);
++        uint32_t raw[RPW];
++        int h[RPW];
++        uint64_t s64[RPW];
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            const block_iq1_m *b = x + base + r * blocks + k;
++            raw[r] = get_int_b4(b->qs, q);
++            h[r] = ((const uint16_t *)b->qh)[q];
++            s64[r] = *(const uint64_t *)b->scales;
++        }
++        int s0a[RPW], s1a[RPW], s0b[RPW], s1b[RPW];
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            s0a[r] = 0;
++            s1a[r] = 0;
++            s0b[r] = 0;
++            s1b[r] = 0;
++        }
++#pragma unroll
++        for (int kk = 0; kk < 4; kk++) {
++            int ua0 = (int)u0[2 * kk], ub0 = (int)u0[2 * kk + 1];
++            int ua1 = (int)u1[2 * kk], ub1 = (int)u1[2 * kk + 1];
++            short x00 = (short)bfe_s8(ua0, 0), x01 = (short)bfe_s8(ua0, 8), x02 = (short)bfe_s8(ua0, 16),
++                  x03 = (short)bfe_s8(ua0, 24);
++            short x04 = (short)bfe_s8(ub0, 0), x05 = (short)bfe_s8(ub0, 8), x06 = (short)bfe_s8(ub0, 16),
++                  x07 = (short)bfe_s8(ub0, 24);
++            short x10 = (short)bfe_s8(ua1, 0), x11 = (short)bfe_s8(ua1, 8), x12 = (short)bfe_s8(ua1, 16),
++                  x13 = (short)bfe_s8(ua1, 24);
++            short x14 = (short)bfe_s8(ub1, 0), x15 = (short)bfe_s8(ub1, 8), x16 = (short)bfe_s8(ub1, 16),
++                  x17 = (short)bfe_s8(ub1, 24);
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                int j = ((raw[r] >> (8 * kk)) & 255) | (((h[r] >> (4 * kk)) & 15) << 8);
++                uint2 mm = mk1(j);
++                short w0 = (short)bfe_s8((int)mm.x, 0), w1 = (short)bfe_s8((int)mm.x, 8),
++                      w2 = (short)bfe_s8((int)mm.x, 16), w3 = (short)bfe_s8((int)mm.x, 24);
++                short w4 = (short)bfe_s8((int)mm.y, 0), w5 = (short)bfe_s8((int)mm.y, 8),
++                      w6 = (short)bfe_s8((int)mm.y, 16), w7 = (short)bfe_s8((int)mm.y, 24);
++                int a = (kk < 2) ? s0a[r] : s1a[r];
++                int b = (kk < 2) ? s0b[r] : s1b[r];
++                a += (int)w0 * x00 + (int)w1 * x01 + (int)w2 * x02 + (int)w3 * x03 + (int)w4 * x04 + (int)w5 * x05 +
++                     (int)w6 * x06 + (int)w7 * x07;
++                b += (int)w0 * x10 + (int)w1 * x11 + (int)w2 * x12 + (int)w3 * x13 + (int)w4 * x14 + (int)w5 * x15 +
++                     (int)w6 * x16 + (int)w7 * x17;
++                if (kk < 2) {
++                    s0a[r] = a;
++                    s0b[r] = b;
++                } else {
++                    s1a[r] = a;
++                    s1b[r] = b;
++                }
++            }
++        }
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            uint16_t sc0 = (uint16_t)(s64[r]), sc1 = (uint16_t)(s64[r] >> 16), sc2 = (uint16_t)(s64[r] >> 32),
++                     sc3 = (uint16_t)(s64[r] >> 48);
++            uint16_t scq;
++            switch (q >> 1) {
++            case 0:
++                scq = sc0;
++                break;
++            case 1:
++                scq = sc1;
++                break;
++            case 2:
++                scq = sc2;
++                break;
++            default:
++                scq = sc3;
++            }
++            int shift = scq >> (6 * (q & 1));
++            iq1m_scale_t scale;
++            scale.u16 = (sc0 >> 12) | ((sc1 >> 8) & 0xf0) | ((sc2 >> 4) & 0xf00) | (sc3 & 0xf000);
++            float dh = __half2float(scale.f16);
++            float fa = dh * ads0, fb = dh * ads1;
++            int sc_0 = (shift & 7) * 2 + 1, sc_1 = ((shift >> 3) & 7) * 2 + 1;
++            sum0[r] += fa * ((s0a[r] * sc_0 + s1a[r] * sc_1) * .125f);
++            sum1[r] += fb * ((s0b[r] * sc_0 + s1b[r] * sc_1) * .125f);
++        }
++    }
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        float v0 = warp_reduce_sum<32>(sum0[r]);
++        if (lane == 0)
++            zo[(work.j + 0) * rows + rr + r] = v0;
++        float v1 = warp_reduce_sum<32>(sum1[r]);
++        if (lane == 0)
++            zo[(work.j + 1) * rows + rr + r] = v1;
++    }
++}
++template <bool down, int W, int RPW>
++__global__ void proj16_v3(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    __shared__ uint2 sm256[256];
++    __shared__ uint2 smgrid[256];
++    {
++        int tid = threadIdx.y * 32 + threadIdx.x;
++        for (int i = tid; i < 256; i += 128) {
++            uint32_t s8 = unpack8((uint32_t)i);
++            sm256[i] = make_uint2(signmask4(s8 & 0xf), signmask4((s8 >> 4) & 0xf));
++            smgrid[i] = ((const uint2 *)iq2xxs_grid)[i];
++        }
++        __syncthreads();
++    }
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq2_xxs *x = (const block_iq2_xxs *)work.w[m];
++    float sum[W][RPW];
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++)
++            sum[w][r] = 0.f;
++    int lane = threadIdx.x, q = (lane % 8) * 2, qi = q / 2;
++    for (int k = lane / 8; k < blocks; k += 4) {
++#pragma unroll
++        for (int w = 0; w < W; w++) {
++            int token = down ? work.j + w : (w == 0 ? work.t : work.u);
++            const block_q8_1 &act = y[token * (cols / 32) + 8 * k + qi];
++            const uint32_t *aq = (const uint32_t *)act.qs;
++            uint32_t u[8];
++#pragma unroll
++            for (int i = 0; i < 8; i++)
++                u[i] = aq[i];
++            float actds = __low2float(act.ds);
++            uint32_t qs0[RPW], qs1[RPW];
++            float db[RPW];
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                const block_iq2_xxs *bp = x + base + r * blocks + k;
++                qs0[r] = (uint32_t)bp->qs[2 * q] | ((uint32_t)bp->qs[2 * q + 1] << 16);
++                qs1[r] = (uint32_t)bp->qs[2 * q + 2] | ((uint32_t)bp->qs[2 * q + 3] << 16);
++                db[r] = __half2float(bp->d);
++            }
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                int sumi = 0;
++#pragma unroll
++                for (int kk = 0; kk < 4; kk++) {
++                    const int k0 = 2 * kk;
++                    uint32_t aux8 = qs0[r];
++                    uint32_t gi = (aux8 >> (8 * kk)) & 0xff;
++                    uint2 gp = smgrid[gi];
++                    uint32_t v8 = (qs1[r] >> (7 * kk)) & 0xff;
++                    uint2 mm = sm256[v8];
++                    uint32_t g0 = signed4(gp.x, mm.x);
++                    uint32_t g1 = signed4(gp.y, mm.y);
++                    int ua = (int)u[k0], ub = (int)u[k0 + 1];
++                    short x0 = (short)bfe_s8(ua, 0), x1 = (short)bfe_s8(ua, 8), x2 = (short)bfe_s8(ua, 16),
++                          x3 = (short)bfe_s8(ua, 24);
++                    short x4 = (short)bfe_s8(ub, 0), x5 = (short)bfe_s8(ub, 8), x6 = (short)bfe_s8(ub, 16),
++                          x7 = (short)bfe_s8(ub, 24);
++                    sumi = dot4_bfe((int)g0, x0, x1, x2, x3, sumi);
++                    sumi = dot4_bfe((int)g1, x4, x5, x6, x7, sumi);
++                }
++                const int ls = (int)(qs1[r] >> 27) | 1;
++                sumi = sumi * ls / 8;
++                float d = db[r] * actds;
++                sum[w][r] += d * sumi;
++            }
++        }
++    }
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++) {
++            float v = warp_reduce_sum<32>(sum[w][r]);
++            if (lane == 0)
++                zo[(work.j + w) * rows + rr + r] = v;
++        }
++}
++template <bool down, int W, int RPW>
++__global__ void proj17_v3(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    __shared__ uint2 sm256[256];
++    __shared__ uint2 smgrid[512];
++    {
++        int tid = threadIdx.y * 32 + threadIdx.x;
++        for (int i = tid; i < 512; i += 128) {
++            if (i < 256) {
++                uint32_t s8 = unpack8((uint32_t)i);
++                sm256[i] = make_uint2(signmask4(s8 & 0xf), signmask4((s8 >> 4) & 0xf));
++            }
++            smgrid[i] = ((const uint2 *)iq2xs_grid)[i];
++        }
++        __syncthreads();
++    }
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq2_xs *x = (const block_iq2_xs *)work.w[m];
++    float sum[W][RPW];
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++)
++            sum[w][r] = 0.f;
++    int lane = threadIdx.x, q = (lane % 8) * 2, qi = q / 2;
++    for (int k = lane / 8; k < blocks; k += 4) {
++#pragma unroll
++        for (int w = 0; w < W; w++) {
++            int token = down ? work.j + w : (w == 0 ? work.t : work.u);
++            const block_q8_1 &act = y[token * (cols / 32) + 8 * k + qi];
++            const uint32_t *aq = (const uint32_t *)act.qs;
++            uint32_t u[8];
++#pragma unroll
++            for (int i = 0; i < 8; i++)
++                u[i] = aq[i];
++            float actds = __low2float(act.ds);
++            uint32_t q0[RPW], q1[RPW];
++            uint8_t sc[RPW];
++            float db[RPW];
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                const block_iq2_xs *b = x + base + r * blocks + k;
++                q0[r] = (uint32_t)b->qs[2 * q] | ((uint32_t)b->qs[2 * q + 1] << 16);
++                q1[r] = (uint32_t)b->qs[2 * q + 2] | ((uint32_t)b->qs[2 * q + 3] << 16);
++                sc[r] = b->scales[qi];
++                db[r] = __half2float(b->d);
++            }
++#pragma unroll
++            for (int r = 0; r < RPW; r++) {
++                int sumi0 = 0, sumi1 = 0;
++                int ls0 = sc[r] & 0x0F, ls1 = sc[r] >> 4;
++#pragma unroll
++                for (int kk = 0; kk < 4; kk++) {
++                    const int k0 = 2 * kk;
++                    uint32_t ww = (kk < 2) ? (q0[r] >> (16 * kk)) : (q1[r] >> (16 * (kk - 2)));
++                    uint32_t gi = ww & 0x1ff;
++                    uint32_t v8 = (ww >> 9) & 0xff;
++                    uint2 gp = smgrid[gi];
++                    uint2 mm = sm256[v8];
++                    uint32_t g0 = signed4(gp.x, mm.x);
++                    uint32_t g1 = signed4(gp.y, mm.y);
++                    int ua = (int)u[k0], ub = (int)u[k0 + 1];
++                    short x0 = (short)bfe_s8(ua, 0), x1 = (short)bfe_s8(ua, 8), x2 = (short)bfe_s8(ua, 16),
++                          x3 = (short)bfe_s8(ua, 24);
++                    short x4 = (short)bfe_s8(ub, 0), x5 = (short)bfe_s8(ub, 8), x6 = (short)bfe_s8(ub, 16),
++                          x7 = (short)bfe_s8(ub, 24);
++                    int *s = (kk < 2) ? &sumi0 : &sumi1;
++                    int acc = *s;
++                    acc = dot4_bfe((int)g0, x0, x1, x2, x3, acc);
++                    acc = dot4_bfe((int)g1, x4, x5, x6, x7, acc);
++                    *s = acc;
++                }
++                int sumi = (sumi0 * ls0 + sumi1 * ls1 + (sumi0 + sumi1) / 2) / 4;
++                float d = db[r] * actds;
++                sum[w][r] += d * sumi;
++            }
++        }
++    }
++#pragma unroll
++    for (int w = 0; w < W; w++)
++        for (int r = 0; r < RPW; r++) {
++            float v = warp_reduce_sum<32>(sum[w][r]);
++            if (lane == 0)
++                zo[(work.j + w) * rows + rr + r] = v;
++        }
++}
++
++template <bool down, int RPW>
++__global__ void proj16_w2s(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    __shared__ uint2 sm256[256];
++    __shared__ uint2 smgrid[256];
++    {
++        int tid = threadIdx.y * 32 + threadIdx.x;
++        for (int i = tid; i < 256; i += 128) {
++            uint32_t s8 = unpack8((uint32_t)i);
++            sm256[i] = make_uint2(signmask4(s8 & 0xf), signmask4((s8 >> 4) & 0xf));
++            smgrid[i] = ((const uint2 *)iq2xxs_grid)[i];
++        }
++        __syncthreads();
++    }
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq2_xxs *x = (const block_iq2_xxs *)work.w[m];
++    float sum0[RPW], sum1[RPW];
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        sum0[r] = 0.f;
++        sum1[r] = 0.f;
++    }
++    int lane = threadIdx.x, q = (lane % 8) * 2, qi = q / 2;
++    for (int k = lane / 8; k < blocks; k += 4) {
++        int tok0 = down ? work.j : work.t;
++        int tok1 = down ? work.j + 1 : work.u;
++        const block_q8_1 &a0 = y[tok0 * (cols / 32) + 8 * k + qi];
++        const block_q8_1 &a1 = y[tok1 * (cols / 32) + 8 * k + qi];
++        const uint32_t *aq0 = (const uint32_t *)a0.qs;
++        const uint32_t *aq1 = (const uint32_t *)a1.qs;
++        uint32_t u0[8], u1[8];
++#pragma unroll
++        for (int i = 0; i < 8; i++) {
++            u0[i] = aq0[i];
++            u1[i] = aq1[i];
++        }
++        float ads0 = __low2float(a0.ds), ads1 = __low2float(a1.ds);
++        uint32_t qs0[RPW], qs1[RPW];
++        float db[RPW];
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            const block_iq2_xxs *bp = x + base + r * blocks + k;
++            qs0[r] = (uint32_t)bp->qs[2 * q] | ((uint32_t)bp->qs[2 * q + 1] << 16);
++            qs1[r] = (uint32_t)bp->qs[2 * q + 2] | ((uint32_t)bp->qs[2 * q + 3] << 16);
++            db[r] = __half2float(bp->d);
++        }
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            int sumi0 = 0, sumi1 = 0;
++#pragma unroll
++            for (int kk = 0; kk < 4; kk++) {
++                const int k0 = 2 * kk;
++                uint32_t gi = (qs0[r] >> (8 * kk)) & 0xff;
++                uint2 gp = smgrid[gi];
++                uint32_t v8 = (qs1[r] >> (7 * kk)) & 0xff;
++                uint2 mm = sm256[v8];
++                uint32_t g0 = signed4(gp.x, mm.x);
++                uint32_t g1 = signed4(gp.y, mm.y);
++                int ua0 = (int)u0[k0], ub0 = (int)u0[k0 + 1];
++                short x00 = (short)bfe_s8(ua0, 0), x01 = (short)bfe_s8(ua0, 8), x02 = (short)bfe_s8(ua0, 16),
++                      x03 = (short)bfe_s8(ua0, 24);
++                short x04 = (short)bfe_s8(ub0, 0), x05 = (short)bfe_s8(ub0, 8), x06 = (short)bfe_s8(ub0, 16),
++                      x07 = (short)bfe_s8(ub0, 24);
++                sumi0 = dot4_bfe((int)g0, x00, x01, x02, x03, sumi0);
++                sumi0 = dot4_bfe((int)g1, x04, x05, x06, x07, sumi0);
++                int ua1 = (int)u1[k0], ub1 = (int)u1[k0 + 1];
++                short x10 = (short)bfe_s8(ua1, 0), x11 = (short)bfe_s8(ua1, 8), x12 = (short)bfe_s8(ua1, 16),
++                      x13 = (short)bfe_s8(ua1, 24);
++                short x14 = (short)bfe_s8(ub1, 0), x15 = (short)bfe_s8(ub1, 8), x16 = (short)bfe_s8(ub1, 16),
++                      x17 = (short)bfe_s8(ub1, 24);
++                sumi1 = dot4_bfe((int)g0, x10, x11, x12, x13, sumi1);
++                sumi1 = dot4_bfe((int)g1, x14, x15, x16, x17, sumi1);
++            }
++            const int ls = (int)(qs1[r] >> 27) | 1;
++            sumi0 = sumi0 * ls / 8;
++            sumi1 = sumi1 * ls / 8;
++            float d = db[r];
++            sum0[r] += (d * ads0) * sumi0;
++            sum1[r] += (d * ads1) * sumi1;
++        }
++    }
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        float v0 = warp_reduce_sum<32>(sum0[r]);
++        if (lane == 0)
++            zo[(work.j + 0) * rows + rr + r] = v0;
++        float v1 = warp_reduce_sum<32>(sum1[r]);
++        if (lane == 0)
++            zo[(work.j + 1) * rows + rr + r] = v1;
++    }
++}
++template <bool down, int RPW>
++__global__ void proj17_w2s(int m0, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    __shared__ uint2 sm256[256];
++    __shared__ uint2 smgrid[512];
++    {
++        int tid = threadIdx.y * 32 + threadIdx.x;
++        for (int i = tid; i < 512; i += 128) {
++            if (i < 256) {
++                uint32_t s8 = unpack8((uint32_t)i);
++                sm256[i] = make_uint2(signmask4(s8 & 0xf), signmask4((s8 >> 4) & 0xf));
++            }
++            smgrid[i] = ((const uint2 *)iq2xs_grid)[i];
++        }
++        __syncthreads();
++    }
++    const Job work = jobs[blockIdx.y];
++    int m = m0 + blockIdx.z;
++    float *__restrict__ zo = z + (size_t)blockIdx.z * GH;
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * RPW;
++    int base = rr * blocks;
++    const block_iq2_xs *x = (const block_iq2_xs *)work.w[m];
++    float sum0[RPW], sum1[RPW];
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        sum0[r] = 0.f;
++        sum1[r] = 0.f;
++    }
++    int lane = threadIdx.x, q = (lane % 8) * 2, qi = q / 2;
++    for (int k = lane / 8; k < blocks; k += 4) {
++        int tok0 = down ? work.j : work.t;
++        int tok1 = down ? work.j + 1 : work.u;
++        const block_q8_1 &a0 = y[tok0 * (cols / 32) + 8 * k + qi];
++        const block_q8_1 &a1 = y[tok1 * (cols / 32) + 8 * k + qi];
++        const uint32_t *aq0 = (const uint32_t *)a0.qs;
++        const uint32_t *aq1 = (const uint32_t *)a1.qs;
++        uint32_t u0[8], u1[8];
++#pragma unroll
++        for (int i = 0; i < 8; i++) {
++            u0[i] = aq0[i];
++            u1[i] = aq1[i];
++        }
++        float ads0 = __low2float(a0.ds), ads1 = __low2float(a1.ds);
++        uint32_t q0[RPW], q1[RPW];
++        uint8_t sc[RPW];
++        float db[RPW];
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            const block_iq2_xs *b = x + base + r * blocks + k;
++            q0[r] = (uint32_t)b->qs[2 * q] | ((uint32_t)b->qs[2 * q + 1] << 16);
++            q1[r] = (uint32_t)b->qs[2 * q + 2] | ((uint32_t)b->qs[2 * q + 3] << 16);
++            sc[r] = b->scales[qi];
++            db[r] = __half2float(b->d);
++        }
++#pragma unroll
++        for (int r = 0; r < RPW; r++) {
++            int sumi00 = 0, sumi01 = 0, sumi10 = 0, sumi11 = 0;
++            int ls0 = sc[r] & 0x0F, ls1 = sc[r] >> 4;
++#pragma unroll
++            for (int kk = 0; kk < 4; kk++) {
++                const int k0 = 2 * kk;
++                uint32_t ww = (kk < 2) ? (q0[r] >> (16 * kk)) : (q1[r] >> (16 * (kk - 2)));
++                uint32_t gi = ww & 0x1ff;
++                uint32_t v8 = (ww >> 9) & 0xff;
++                uint2 gp = smgrid[gi];
++                uint2 mm = sm256[v8];
++                uint32_t g0 = signed4(gp.x, mm.x);
++                uint32_t g1 = signed4(gp.y, mm.y);
++                int ua0 = (int)u0[k0], ub0 = (int)u0[k0 + 1];
++                short x00 = (short)bfe_s8(ua0, 0), x01 = (short)bfe_s8(ua0, 8), x02 = (short)bfe_s8(ua0, 16),
++                      x03 = (short)bfe_s8(ua0, 24);
++                short x04 = (short)bfe_s8(ub0, 0), x05 = (short)bfe_s8(ub0, 8), x06 = (short)bfe_s8(ub0, 16),
++                      x07 = (short)bfe_s8(ub0, 24);
++                int *s0i = (kk < 2) ? &sumi00 : &sumi01;
++                int a0i = *s0i;
++                a0i = dot4_bfe((int)g0, x00, x01, x02, x03, a0i);
++                a0i = dot4_bfe((int)g1, x04, x05, x06, x07, a0i);
++                *s0i = a0i;
++                int ua1 = (int)u1[k0], ub1 = (int)u1[k0 + 1];
++                short x10 = (short)bfe_s8(ua1, 0), x11 = (short)bfe_s8(ua1, 8), x12 = (short)bfe_s8(ua1, 16),
++                      x13 = (short)bfe_s8(ua1, 24);
++                short x14 = (short)bfe_s8(ub1, 0), x15 = (short)bfe_s8(ub1, 8), x16 = (short)bfe_s8(ub1, 16),
++                      x17 = (short)bfe_s8(ub1, 24);
++                int *s1i = (kk < 2) ? &sumi10 : &sumi11;
++                int a1i = *s1i;
++                a1i = dot4_bfe((int)g0, x10, x11, x12, x13, a1i);
++                a1i = dot4_bfe((int)g1, x14, x15, x16, x17, a1i);
++                *s1i = a1i;
++            }
++            int si0 = (sumi00 * ls0 + sumi01 * ls1 + (sumi00 + sumi01) / 2) / 4;
++            int si1 = (sumi10 * ls0 + sumi11 * ls1 + (sumi10 + sumi11) / 2) / 4;
++            float d = db[r];
++            sum0[r] += (d * ads0) * si0;
++            sum1[r] += (d * ads1) * si1;
++        }
++    }
++#pragma unroll
++    for (int r = 0; r < RPW; r++) {
++        float v0 = warp_reduce_sum<32>(sum0[r]);
++        if (lane == 0)
++            zo[(work.j + 0) * rows + rr + r] = v0;
++        float v1 = warp_reduce_sum<32>(sum1[r]);
++        if (lane == 0)
++            zo[(work.j + 1) * rows + rr + r] = v1;
++    }
++}
++
++template <int Q, int mode>
++__device__ __forceinline__ float r42dot(const void *__restrict__ x, const block_q8_1 *__restrict__ y, int ix, int q) {
++    if constexpr (mode == 0)
++        return dot<Q>(x, y, ix, q);
++    int s[2] = {0, 0};
++    const block_q8_1 &act = y[Q == 29 ? q : q / 2];
++    if constexpr (Q == 29) {
++        auto *b = (const block_iq1_m *)x + ix;
++        uint32_t raw = get_int_b4(b->qs, q);
++        const uint16_t *sc = (const uint16_t *)b->scales;
++        int shift = sc[q / 2] >> (6 * (q & 1));
++        int h = ((const uint16_t *)b->qh)[q];
++        iq1m_scale_t scale;
++        scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0xf0) | ((sc[2] >> 4) & 0xf00) | (sc[3] & 0xf000);
++        const float d = __half2float(scale.f16) * __low2float(act.ds);
++#pragma unroll
++        for (int k = 0; k < 4; k++) {
++            int j = ((raw >> (8 * k)) & 255) | (((h >> (4 * k)) & 15) << 8);
++            uint2 m;
++            m = mk1(j);
++
++            s[k / 2] = ggml_cuda_dp4a(m.x, get_int_b4(act.qs, 2 * k), s[k / 2]);
++            s[k / 2] = ggml_cuda_dp4a(m.y, get_int_b4(act.qs, 2 * k + 1), s[k / 2]);
++        }
++        return d * ((s[0] * ((shift & 7) * 2 + 1) + s[1] * (((shift >> 3) & 7) * 2 + 1)) * .125f);
++    }
++}
++template <int Q, bool down, int W>
++__global__ void project(int m, const block_q8_1 *__restrict__ y, float *__restrict__ z, const Job *jobs) {
++    constexpr int rows = down ? D : H, cols = down ? H : D, blocks = cols / 256;
++    const Job work = jobs[blockIdx.y];
++    int rr = (blockIdx.x * blockDim.y + threadIdx.y) * 2;
++    int base = rr * blocks;
++    const void *x = work.w[m];
++    float sum[W][2] = {};
++    int lane = threadIdx.x, q = lane % 8 * (Q == 29 ? 1 : 2);
++    for (int k = lane / 8; k < blocks; k += 4) {
++#pragma unroll
++        for (int w = 0; w < W; w++) {
++            int token = down ? work.j + w : (w == 0 ? work.t : work.u);
++            const block_q8_1 *b = y + token * (cols / 32) + 8 * k;
++#pragma unroll
++            for (int r = 0; r < 2; r++)
++                sum[w][r] +=
++                    (Q == 29 ? r42dot<29, 1>(x, b, base + r * blocks + k, q) : dot<Q>(x, b, base + r * blocks + k, q));
++        }
++    }
++#pragma unroll
++    for (int w = 0; w < W; w++) {
++#pragma unroll
++        for (int r = 0; r < 2; r++) {
++            float v = warp_reduce_sum<32>(sum[w][r]);
++            if (lane == 0)
++                z[(work.j + w) * rows + rr + r] = v;
++        }
++    }
++}
++struct Card {
++    int id;
++    cudaStream_t s;
++    cudaEvent_t start, end, ev_up;
++    float *x, *g, *u, *y;
++    block_q8_1 *a, *b;
++    Job *jobs, *plan;
++    int count, off, pairs, singles;
++    int map[P];
++
++    void init(int d) {
++        id = d;
++        CK(cudaSetDevice(d));
++        CK(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking));
++        CK(cudaEventCreate(&start));
++        CK(cudaEventCreate(&end));
++        CK(cudaEventCreateWithFlags(&ev_up, cudaEventDisableTiming));
++        x = mem<float>(N * D);
++        g = mem<float>(2 * P * H);
++        u = g + P * H;
++        y = mem<float>(P * D);
++        a = mem<block_q8_1>(N * D / 32);
++        b = mem<block_q8_1>(P * H / 32);
++        jobs = mem<Job>(P);
++        plan = host<Job>(P);
++        fprintf(stderr, "device %d pinned host copies\n", d);
++    }
++    template <int Q, bool down> void matrix(int m, float *out) {
++        constexpr int nr = down ? D : H;
++        const auto *act = down ? b : a;
++        if (pairs) {
++            if constexpr (Q == 29)
++                proj29_w2o<down, 4><<<dim3(nr / 16, pairs), dim3(32, 4), 0, s>>>(m, act, out, jobs);
++            else if constexpr (Q == 16)
++                proj16_w2s<down, 4><<<dim3(nr / 16, pairs), dim3(32, 4), 0, s>>>(m, act, out, jobs);
++            else
++                proj17_w2s<down, 4><<<dim3(nr / 16, pairs), dim3(32, 4), 0, s>>>(m, act, out, jobs);
++        }
++        if (singles) {
++            if constexpr (Q == 29)
++                proj29_v3<down, 1, 4><<<dim3(nr / 16, singles), dim3(32, 4), 0, s>>>(m, act, out, jobs + pairs);
++            else if constexpr (Q == 16)
++                proj16_v3<down, 1, 4><<<dim3(nr / 16, singles), dim3(32, 4), 0, s>>>(m, act, out, jobs + pairs);
++            else
++                proj17_v3<down, 1, 4><<<dim3(nr / 16, singles), dim3(32, 4), 0, s>>>(m, act, out, jobs + pairs);
++        }
++    }
++    template <int Q> void matrix_gu() {
++        constexpr int nr = H;
++        const auto *act = a;
++        if (pairs) {
++            if constexpr (Q == 29)
++                proj29_w2o<false, 4><<<dim3(nr / 16, pairs, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs);
++            else if constexpr (Q == 16)
++                proj16_w2s<false, 4><<<dim3(nr / 16, pairs, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs);
++            else
++                proj17_w2s<false, 4><<<dim3(nr / 16, pairs, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs);
++        }
++        if (singles) {
++            if constexpr (Q == 29)
++                proj29_v3<false, 1, 4><<<dim3(nr / 16, singles, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs + pairs);
++            else if constexpr (Q == 16)
++                proj16_v3<false, 1, 4><<<dim3(nr / 16, singles, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs + pairs);
++            else
++                proj17_v3<false, 1, 4><<<dim3(nr / 16, singles, 2), dim3(32, 4), 0, s>>>(0, act, g, jobs + pairs);
++        }
++    }
++    template <int A, int B> void compute(int nt, float limit) {
++
++        pack<<<(nt * D + 255) / 256, 256, 0, s>>>(x, a, nt * D);
++        matrix_gu<A>();
++        glu_pack<<<(count * H + 255) / 256, 256, 0, s>>>(g, u, b, count * H, limit);
++        matrix<B, true>(2, y);
++
++        CK(cudaGetLastError());
++    }
++};
++struct R28Map {
++    int j[24];
++};
++__global__ void r28scatter(float *out, const float *buf, R28Map m) {
++    int i = blockIdx.x * blockDim.x + threadIdx.x;
++    int a = m.j[i / D];
++    out[i] = a < 0 ? 0.f : buf[a * D + i % D];
++}
++namespace {
++constexpr size_t step = 10229760;
++constexpr int cards = 4;
++struct CopySlot {
++    cudaStream_t stream;
++    cudaEvent_t read;
++    char *host;
++    int busy;
++};
++struct Device {
++    cudaStream_t aux;
++    char *mem;
++    cudaEvent_t uploaded[4];
++    float *relay;
++    size_t cap_bytes, used_bytes;
++    CopySlot copy;
++};
++struct Copy {
++    char *p;
++    int gpu, use;
++};
++Device device4[cards];
++Copy bank4[40][384];
++Card card4[4];
++static cudaStream_t r28_override_s[4] = {nullptr, nullptr, nullptr, nullptr};
++static float *ha;
++static bool initialized, pending, launched;
++static int current = -1, reading = -1;
++static long calls = 0, adds = 0, dispatches = 0, routed = 0, remote = 0;
++static void setup() {
++    if (initialized)
++        return;
++    int old;
++    CK(cudaGetDevice(&old));
++    int count = 0;
++    CK(cudaGetDeviceCount(&count));
++    NEED(count == cards);
++    ha = host<float>(4 * D);
++    int caps[] = {500, 250, 215, 305};
++    const char *resenv = getenv("R28_RESERVE_MB");
++    size_t reserve = ((size_t)(resenv ? atoi(resenv) : 2304)) << 20;
++    const char *capenv = getenv("R28_NO_CAPS");
++    bool nocaps = capenv && atoi(capenv);
++    for (int g = 0; g < cards; g++) {
++        Card &p = card4[g];
++        p.init(g);
++        Device &dev = device4[g];
++        dev.relay = host<float>(24 * D);
++        CK(cudaStreamCreateWithFlags(&dev.aux, cudaStreamNonBlocking));
++        auto &c = dev.copy;
++        c.host = host<char>(step);
++        CK(cudaStreamCreateWithFlags(&c.stream, cudaStreamNonBlocking));
++        CK(cudaEventCreateWithFlags(&c.read, cudaEventDisableTiming));
++        for (auto &ev : dev.uploaded)
++            CK(cudaEventCreateWithFlags(&ev, cudaEventDisableTiming));
++        size_t free_b, total;
++        CK(cudaMemGetInfo(&free_b, &total));
++        size_t avail = (free_b > reserve ? free_b - reserve : 0);
++        if (!nocaps && caps[g] * step < avail)
++            avail = (size_t)caps[g] * step;
++        avail &= ~(size_t)63;
++        dev.cap_bytes = avail;
++        dev.used_bytes = 0;
++        if (dev.cap_bytes)
++            CK(cudaMalloc(&dev.mem, dev.cap_bytes));
++        fprintf(stderr, "R28mem %d %zu %zu %zu\n", g, free_b >> 20, dev.cap_bytes >> 20, (size_t)(avail / step));
++    }
++    CK(cudaSetDevice(old));
++    initialized = true;
++}
++} // namespace
++
++extern "C" void r28_set_stream(int dev, void *s) {
++    if (dev >= 0 && dev < 4)
++        r28_override_s[dev] = (cudaStream_t)s;
++}
++extern "C" bool r28_begin(int il, int nt, const int *id, const int *slots, int nslots, const float *x, float *out,
++                          float limit, int q1, int q2, const char *a, const char *b, const char *z, size_t as,
++                          size_t zs) {
++    NEED(!pending && !launched && reading == -1 && il >= 0 && il < 40 && nt >= 2 && nt <= 4 && 2 * as + zs <= step);
++    setup();
++    ++calls;
++    int old;
++    CK(cudaGetDevice(&old));
++    cudaPointerAttributes attr;
++    CK(cudaPointerGetAttributes(&attr, x));
++    int o = attr.device;
++    NEED(o >= 0 && o < 4);
++    current = o;
++    Card &home_card = card4[o];
++    const bool r28_has_ov = r28_override_s[o] != nullptr;
++    if (r28_has_ov) {
++        CK(cudaSetDevice(o));
++        CK(cudaEventRecord(home_card.ev_up, r28_override_s[o]));
++        CK(cudaStreamWaitEvent(home_card.s, home_card.ev_up, 0));
++    }
++    int num[4] = {}, n = 0, pos[4][24], promote = -1, score = 0, present = 0;
++    static const int floorhits = getenv("R28_THRESHOLD") ? atoi(getenv("R28_THRESHOLD")) : 12;
++    for (int j = 0; j < nt * K; j++) {
++        int e = id[j];
++        NEED(e >= 0 && e < 384);
++        if (slots[e] >= nslots)
++            continue;
++        Copy &c = bank4[il][e];
++        int g = c.p ? c.gpu : o;
++        if (c.p)
++            present++;
++        if (!c.p && ++c.use >= floorhits && c.use > score) {
++            promote = e;
++            score = c.use;
++        }
++        pos[g][num[g]++] = j;
++        ++n;
++    }
++    routed += n;
++    // Avoid paying scatter overhead for layers with little potential overlap.
++    int peak = *max_element(num, num + 4);
++    bool use = (n - peak >= 5);
++    if (use) {
++        ++dispatches;
++        remote += present;
++        R28Map m;
++        for (auto &v : m.j)
++            v = -1;
++        Card &home = card4[o];
++        CK(cudaSetDevice(o));
++        CK(cudaMemcpyAsync(ha, x, nt * D * 4, cudaMemcpyDeviceToHost, home.s));
++        CK(cudaEventRecord(home.start, home.s));
++        int order[] = {0, 1, 2, 3};
++        sort(order, order + 4, [&](int u, int v) { return num[u] > num[v]; });
++        int offs[4] = {};
++        int done = num[o];
++        for (int g = 0; g < 4; g++)
++            if (g != o) {
++                offs[g] = done;
++                done += num[g];
++            }
++        NEED(done == n);
++        for (int g : order) {
++            if (!num[g])
++                continue;
++            CK(cudaSetDevice(g));
++            Card &p = card4[g];
++            if (g != o)
++                CK(cudaStreamWaitEvent(p.s, home.start, 0));
++            CK(cudaMemcpyAsync(p.x, g == o ? x : ha, nt * D * 4,
++                               g == o ? cudaMemcpyDeviceToDevice : cudaMemcpyHostToDevice, p.s));
++            int *v = pos[g];
++            sort(v, v + num[g], [&](int i, int j) { return id[i] < id[j]; });
++            p.count = p.singles = p.pairs = 0;
++            for (int width = 2; width >= 1; width--)
++                for (int i = 0; i < num[g];) {
++                    int j = i + 1, e = id[v[i]];
++                    while (j < num[g] && id[v[j]] == e)
++                        ++j;
++                    int s = slots[e];
++                    char *w = bank4[il][e].p;
++                    for (int k = i; k < j; k += 2) {
++                        if (min(2, j - k) != width)
++                            continue;
++                        p.plan[p.pairs + p.singles] = {
++                            {w ? w : a + s * as, w ? w + as : b + s * as, w ? w + 2 * as : z + s * zs},
++                            v[k] / K,
++                            width == 2 ? v[k + 1] / K : -1,
++                            p.count};
++                        if (width == 2)
++                            ++p.pairs;
++                        else
++                            ++p.singles;
++                        for (int h = 0; h < width; h++)
++                            m.j[v[k + h]] = offs[g] + p.count++;
++                    }
++                    i = j;
++                }
++            NEED(p.count == num[g]);
++            CK(cudaMemcpyAsync(p.jobs, p.plan, (p.singles + p.pairs) * sizeof(Job), cudaMemcpyHostToDevice, p.s));
++#define PROJ(A, B)                                                                                                     \
++    if (q1 == A && q2 == B)                                                                                            \
++        p.compute<A, B>(nt, limit);
++            PROJ(16, 16)
++            else PROJ(16, 17) else PROJ(16, 29) else PROJ(17, 16) else PROJ(17, 17) else PROJ(17, 29) else PROJ(
++                29, 16) else PROJ(29, 17) else PROJ(29, 29) else NEED(false);
++#undef PROJ
++            if (g != o) {
++                CK(cudaMemcpyAsync(device4[g].relay, p.y, num[g] * D * 4, cudaMemcpyDeviceToHost, p.s));
++                CK(cudaEventRecord(p.end, p.s));
++            }
++        }
++        CK(cudaSetDevice(o));
++        for (int g : order)
++            if (g != o && num[g]) {
++                CK(cudaStreamWaitEvent(home.s, card4[g].end, 0));
++                CK(cudaMemcpyAsync(home.y + offs[g] * D, device4[g].relay, num[g] * D * 4, cudaMemcpyHostToDevice,
++                                   home.s));
++            }
++        r28scatter<<<nt * K * D / 256, 256, 0, home.s>>>(out, home.y, m);
++        CK(cudaGetLastError());
++        pending = true;
++    }
++    if (promote >= 0) {
++        int g = -1;
++        double best = -1e9;
++        size_t need = 2 * as + zs;
++        for (int j = 0; j < 4; j++) {
++            auto &dev = device4[j];
++            if (j == o || dev.used_bytes + need > dev.cap_bytes || dev.cap_bytes == 0)
++                continue;
++            double s = double(dev.cap_bytes - dev.used_bytes) / dev.cap_bytes - .09 * num[j];
++            if (s > best) {
++                best = s;
++                g = j;
++            }
++        }
++        if (g >= 0) {
++            auto &dev = device4[g];
++            CopySlot &cs = device4[o].copy;
++            int slot = slots[promote];
++            NEED(slot >= 0 && slot < nslots);
++            char *ptr = dev.mem + dev.used_bytes;
++            dev.used_bytes += need;
++            CK(cudaSetDevice(o));
++            if (r28_has_ov)
++                CK(cudaStreamWaitEvent(cs.stream, home_card.ev_up, 0));
++            if (cs.busy)
++                CK(cudaEventSynchronize(device4[cs.busy - 1].uploaded[o]));
++            CK(cudaMemcpyAsync(cs.host, a + slot * as, as, cudaMemcpyDeviceToHost, cs.stream));
++            CK(cudaMemcpyAsync(cs.host + as, b + slot * as, as, cudaMemcpyDeviceToHost, cs.stream));
++            CK(cudaMemcpyAsync(cs.host + 2 * as, z + slot * zs, zs, cudaMemcpyDeviceToHost, cs.stream));
++            CK(cudaEventRecord(cs.read, cs.stream));
++            reading = o;
++            CK(cudaSetDevice(g));
++            CK(cudaStreamWaitEvent(dev.aux, cs.read, 0));
++            CK(cudaMemcpyAsync(ptr, cs.host, 2 * as + zs, cudaMemcpyHostToDevice, dev.aux));
++            CK(cudaEventRecord(dev.uploaded[o], dev.aux));
++            CK(cudaStreamWaitEvent(card4[g].s, dev.uploaded[o], 0));
++            cs.busy = g + 1;
++            bank4[il][promote].p = ptr;
++            bank4[il][promote].gpu = g;
++            adds++;
++        }
++    }
++    CK(cudaSetDevice(old));
++    if (calls <= 3 || calls % 500 == 0)
++        fprintf(stderr, "R28 calls %ld dispatch %ld copies %ld local+remote %ld remote %ld\n", calls, dispatches, adds,
++                routed, remote);
++    return use;
++}
++extern "C" bool r28_take() {
++    if (!pending)
++        return false;
++    pending = false;
++    launched = true;
++    return true;
++}
++extern "C" void r28_finish() {
++    if (reading >= 0) {
++        CK(cudaEventSynchronize(device4[reading].copy.read));
++        reading = -1;
++    }
++    if (!launched)
++        return;
++    launched = false;
++    int old;
++    CK(cudaGetDevice(&old));
++    CK(cudaSetDevice(current));
++    CK(cudaStreamSynchronize(card4[current].s));
++    CK(cudaSetDevice(old));
++}
+diff --git a/ggml/src/pvc-turbo.h b/ggml/src/pvc-turbo.h
+new file mode 100644
+index 0000000..d6ef22b
+--- /dev/null
++++ b/ggml/src/pvc-turbo.h
+@@ -0,0 +1,12 @@
++#pragma once
++
++#include "ggml-backend.h"
++
++// Internal interfaces between ggml, the CUDA backend and the expert cache.
++extern "C" bool r28_take();
++extern "C" void r28_finish();
++extern "C" bool r28_begin(int, int, const int *, const int *, int, const float *, float *, float, int, int,
++                          const char *, const char *, const char *, size_t, size_t);
++extern "C" void *r11_backend_stream(ggml_backend_t backend);
++extern "C" int r11_backend_device(ggml_backend_t backend);
++extern "C" void r28_set_stream(int dev, void *s);
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 426c487..761631a 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -71,6 +71,11 @@ target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
+ 
+ find_package(Threads REQUIRED)
+ target_link_libraries(llama PUBLIC ggml PRIVATE Threads::Threads)
++if (NOT TARGET pvc-turbo-calc OR NOT BUILD_SHARED_LIBS OR GGML_BACKEND_DL
++        OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
++    message(FATAL_ERROR "PVC Turbo requires x86-64 Linux, GGML_CUDA=ON, BUILD_SHARED_LIBS=ON and GGML_BACKEND_DL=OFF")
++endif()
++target_link_libraries(llama PRIVATE ggml-cuda pvc-turbo-calc)
+ 
+ if (BUILD_SHARED_LIBS)
+     set_target_properties(llama PROPERTIES POSITION_INDEPENDENT_CODE ON)
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 8de28ed..4f4d12e 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -18,11 +18,44 @@
+ #include <cinttypes>
+ #include <cmath>
+ #include <cstring>
++#include <cstdio>
+ #include <limits>
+ #include <stdexcept>
+ #include <string>
+ #include <unordered_map>
+ 
++namespace {
++struct RsiShapeSlot {
++    llm_graph_result_ptr res;
++    ggml_backend_sched_ptr sched;
++    uint64_t key = 0;
++    bool inited = false;
++    bool built = false;
++};
++struct RsiShapeCache {
++    std::vector<RsiShapeSlot> slots;
++};
++static std::unordered_map<const llama_context *, RsiShapeCache> &rsi_shape_caches() {
++    static std::unordered_map<const llama_context *, RsiShapeCache> c;
++    return c;
++}
++static bool rsi_shape_cache_enabled() {
++    static const bool enabled = getenv("RSI_SHAPECACHE") != nullptr;
++    return enabled;
++}
++static bool rsi_shape_cache_dbg() {
++    static const bool dbg = getenv("RSI_SHAPECACHE_DBG") != nullptr;
++    return dbg;
++}
++static inline double r50_ms(int64_t us) {
++    return us / 1000.0;
++}
++static thread_local ggml_backend_sched_t rsi_sched_active = nullptr;
++static inline ggml_backend_sched_t rsi_cur_sched(const ggml_backend_sched_ptr &s) {
++    return rsi_sched_active ? rsi_sched_active : s.get();
++}
++} // namespace
++
+ //
+ // llama_context
+ //
+@@ -618,6 +651,7 @@ llama_context::llama_context(
+ }
+ 
+ llama_context::~llama_context() {
++    rsi_shape_caches().erase(this);
+     // wait for any pending asynchronous copies into the output buffers before they are freed
+     synchronize();
+ 
+@@ -683,8 +717,13 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
+         }
+ 
+         if (device_mismatch) {
+-            enabled = false;
+-            LLAMA_LOG_WARN("%s: %s not supported, set to disabled\n", func, probe.name);
++            const bool allow_hcpre = probe.op == LLM_FUSED_OP_DSV4_HC_PRE && getenv("RSI_HCPRE_ANYDEV") != nullptr;
++            if (!allow_hcpre) {
++                enabled = false;
++                LLAMA_LOG_WARN("%s: %s not supported, set to disabled\n", func, probe.name);
++            } else {
++                LLAMA_LOG_WARN("%s: %s device mismatch allowed by RSI_HCPRE_ANYDEV\n", func, probe.name);
++            }
+         } else {
+             enabled = true;
+             LLAMA_LOG_INFO("%s: %s enabled\n", func, probe.name);
+@@ -776,6 +815,8 @@ void llama_context::sched_reserve() {
+     LLAMA_LOG_INFO("%s: reserving ...\n", __func__);
+ 
+     synchronize();
++    rsi_shape_caches().erase(this);
++    rsi_sched_active = nullptr;
+ 
+     const int64_t t_start_us = ggml_time_us();
+ 
+@@ -976,7 +1017,7 @@ const llama_cparams & llama_context::get_cparams() const {
+ }
+ 
+ ggml_backend_sched_t llama_context::get_sched() const {
+-    return sched.get();
++    return rsi_sched_active ? rsi_sched_active : sched.get();
+ }
+ 
+ uint32_t llama_context::n_ctx() const {
+@@ -1820,12 +1861,138 @@ bool llama_context::set_adapter_cvec(
+ }
+ 
+ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
++    if (cparams.ctx_other && cparams.ctx_other != this && ubatch.token && ubatch.n_tokens >= 1 && ubatch.seq_id &&
++        ubatch.seq_id[0] && ubatch.seq_id[0][0] >= 0) {
++        rsi_prefetch_engram_anchor(this, ubatch.token[0], ubatch.pos[0], ubatch.seq_id[0][0]);
++    }
++    const int64_t r50_t_entry = ggml_time_us();
++    int64_t r50_build_us = 0, r50_alloc_us = 0, r50_setin_us = 0;
++    const bool r50_gclog = getenv("RSI_GC") != nullptr;
+     if (mctx && !mctx->apply()) {
+         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
+         ret = GGML_STATUS_FAILED;
+         return nullptr;
+     }
+ 
++    rsi_sched_active = nullptr;
++    if (rsi_shape_cache_dbg()) {
++        static int dbg0 = 0;
++        if (dbg0++ < 12)
++            fprintf(stderr, "RSISH entry gtype=%d nout=%d nt=%u nseq=%u nseqtok=%u moesz=%zu\n", (int)gtype,
++                    (int)n_outputs, ubatch.n_tokens, ubatch.n_seqs, ubatch.n_seq_tokens, cparams.moe_cache_size);
++    }
++    if (rsi_shape_cache_enabled() && !graph_reuse_disable && gtype == LLM_GRAPH_TYPE_DEFAULT && n_outputs > 0 &&
++        n_outputs <= 4 && cparams.moe_cache_size > 0 && ubatch.n_seqs == 1 && ubatch.n_tokens >= 1 &&
++        ubatch.n_tokens <= 4) {
++        uint64_t key = 1469598103934665603ULL;
++        auto mix = [&](uint64_t v) {
++            key ^= v;
++            key *= 1099511628211ULL;
++        };
++        mix((uint64_t)gtype);
++        mix((uint64_t)n_outputs);
++        mix((uint64_t)ubatch.n_tokens);
++        mix((uint64_t)ubatch.n_seqs);
++        mix((uint64_t)ubatch.n_seq_tokens);
++        mix((uint64_t)ubatch.n_seqs_unq);
++        mix((uint64_t)ubatch.equal_seqs());
++        mix((uint64_t)ubatch.is_mixed());
++        mix((uint64_t)(ubatch.token != nullptr));
++        mix((uint64_t)(ubatch.embd != nullptr));
++        mix((uint64_t)(ubatch.embd_row != nullptr));
++        mix((uint64_t)(ubatch.embd_state != nullptr));
++        mix((uint64_t)cparams.embeddings);
++        mix((uint64_t)cparams.embeddings_nextn);
++        auto &sc = rsi_shape_caches()[this];
++        if (sc.slots.empty())
++            sc.slots.resize(4);
++        RsiShapeSlot *slot = nullptr;
++        for (auto &sl : sc.slots)
++            if (sl.inited && sl.key == key) {
++                slot = &sl;
++                break;
++            }
++        if (!slot)
++            for (auto &sl : sc.slots)
++                if (!sl.inited) {
++                    sl.res = std::make_unique<llm_graph_result>(graph_max_nodes());
++                    sl.sched.reset(ggml_backend_sched_new(backend_ptrs.data(), backend_buft.data(), backend_ptrs.size(),
++                                                          graph_max_nodes(), cparams.pipeline_parallel,
++                                                          cparams.op_offload));
++                    ggml_backend_sched_set_copy_callback(sl.sched.get(), sched_copy_experts, this);
++                    ggml_backend_sched_set_realloc_callback(sl.sched.get(), sched_graph_realloc, this);
++                    ggml_backend_sched_set_eval_callback(sl.sched.get(), cparams.cb_eval, cparams.cb_eval_user_data);
++                    sl.key = key;
++                    sl.inited = true;
++                    slot = &sl;
++                    break;
++                }
++        if (slot) {
++            rsi_sched_active = slot->sched.get();
++            llm_graph_result *sres = slot->res.get();
++            const auto sgp = graph_params(sres, ubatch, mctx, gtype);
++            const bool reuse = slot->built && sres->can_reuse(sgp);
++            ggml_cgraph *sgf = sres->get_gf();
++            if (!reuse) {
++                sres->reset();
++                ggml_backend_sched_reset(slot->sched.get());
++                ggml_backend_sched_set_eval_callback(slot->sched.get(), cparams.cb_eval, cparams.cb_eval_user_data);
++                int64_t t_b0 = ggml_time_us();
++                sgf = model.build_graph(sgp);
++                r50_build_us += ggml_time_us() - t_b0;
++                if (!sgf) {
++                    rsi_sched_active = nullptr;
++                    LLAMA_LOG_ERROR("%s: failed to initialize graph\n", __func__);
++                    ret = GGML_STATUS_FAILED;
++                    return nullptr;
++                }
++                int64_t t_a0 = ggml_time_us();
++                if (!ggml_backend_sched_alloc_graph(slot->sched.get(), sgf)) {
++                    rsi_sched_active = nullptr;
++                    LLAMA_LOG_ERROR("%s: failed to allocate cached graph\n", __func__);
++                    ret = GGML_STATUS_ALLOC_FAILED;
++                    return nullptr;
++                }
++                r50_alloc_us += ggml_time_us() - t_a0;
++                slot->built = true;
++            } else {
++                n_reused++;
++            }
++            int64_t r50_t_si0 = ggml_time_us();
++            sres->set_inputs(&ubatch);
++            int64_t r50_t_si1 = ggml_time_us();
++            r50_setin_us += r50_t_si1 - r50_t_si0;
++            int64_t r50_t_gc0 = ggml_time_us();
++            const auto status = graph_compute(sres->get_gf(), ubatch.n_tokens > 1);
++            int64_t r50_t_gc1 = ggml_time_us();
++            if (r50_gclog && gtype == LLM_GRAPH_TYPE_DEFAULT) {
++                fprintf(stderr,
++                        "RSIPU gtype=%d nt=%u seq=%u nout=%d reuse=%d shape=1 build_ms=%.3f alloc_ms=%.3f "
++                        "setin_ms=%.3f host_prep_ms=%.3f compute_ms=%.3f\n",
++                        (int)gtype, ubatch.n_tokens, ubatch.n_seqs, (int)n_outputs, (int)reuse, r50_ms(r50_build_us),
++                        r50_ms(r50_alloc_us), r50_ms(r50_setin_us), r50_ms(r50_t_si0 - r50_t_entry),
++                        r50_ms(r50_t_gc1 - r50_t_gc0));
++            }
++            if (status != GGML_STATUS_SUCCESS) {
++                rsi_sched_active = nullptr;
++                LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
++                ret = status;
++                return nullptr;
++            }
++            if (rsi_shape_cache_dbg()) {
++                static long long dbg_build = 0, dbg_reuse = 0;
++                if (reuse)
++                    dbg_reuse++;
++                else
++                    dbg_build++;
++                if ((dbg_build + dbg_reuse) % 20 == 0)
++                    fprintf(stderr, "RSISH key=%llx reuse=%lld build=%lld\n", (unsigned long long)key, dbg_reuse,
++                            dbg_build);
++            }
++            ret = GGML_STATUS_SUCCESS;
++            return sres;
++        }
++    }
+     auto * res = get_gf_res_prev();
+     auto * gf  = res->get_gf();
+ 
+@@ -1833,7 +2000,8 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+     // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
+     const auto gparams = graph_params(res, ubatch, mctx, gtype);
+ 
+-    if (!graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams)) {
++    const bool r50_nreuse = !graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams);
++    if (r50_nreuse) {
+         //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
+ 
+         n_reused++;
+@@ -1845,8 +2013,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         ggml_backend_sched_set_eval_callback(sched.get(), cparams.cb_eval, cparams.cb_eval_user_data);
+ 
+         //const auto t_start_us = ggml_time_us();
+-
++        int64_t t_b0 = ggml_time_us();
+         gf = model.build_graph(gparams);
++        r50_build_us += ggml_time_us() - t_b0;
+ 
+         //LLAMA_LOG_INFO("graph build time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+ 
+@@ -1856,11 +2025,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+             return nullptr;
+         }
+ 
++        int64_t t_a0 = ggml_time_us();
+         if (!ggml_backend_sched_alloc_graph(sched.get(), gf)) {
+             LLAMA_LOG_ERROR("%s: failed to allocate graph\n", __func__);
+             ret = GGML_STATUS_ALLOC_FAILED;
+             return nullptr;
+         }
++        r50_alloc_us += ggml_time_us() - t_a0;
+ 
+         gf_res_prev_active = res;
+     }
+@@ -1870,12 +2041,25 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         //const auto t_start_us = ggml_time_us();
+ 
+         // FIXME this call causes a crash if any model inputs were not used in the graph and were therefore not allocated
++        int64_t r50_t_si0 = ggml_time_us();
+         res->set_inputs(&ubatch);
++        r50_setin_us += ggml_time_us() - r50_t_si0;
+ 
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+     }
+ 
++    int64_t r50_t_si0b = ggml_time_us();
++    int64_t r50_t_gc0 = ggml_time_us();
+     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
++    int64_t r50_t_gc1 = ggml_time_us();
++    if (r50_gclog && gtype == LLM_GRAPH_TYPE_DEFAULT) {
++        fprintf(stderr,
++                "RSIPU gtype=%d nt=%u seq=%u nout=%d reuse=%d shape=0 build_ms=%.3f alloc_ms=%.3f setin_ms=%.3f "
++                "host_prep_ms=%.3f compute_ms=%.3f\n",
++                (int)gtype, ubatch.n_tokens, ubatch.n_seqs, (int)n_outputs, (int)r50_nreuse, r50_ms(r50_build_us),
++                r50_ms(r50_alloc_us), r50_ms(r50_setin_us), r50_ms(r50_t_si0b - r50_t_entry),
++                r50_ms(r50_t_gc1 - r50_t_gc0));
++    }
+     if (status != GGML_STATUS_SUCCESS) {
+         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
+         ret = status;
+@@ -2439,7 +2623,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+ 
+         // extract logits
+         if (logits.data && t_logits && n_outputs > 0 && needs_raw_logits(ubatch, sampling.samplers)) {
+-            ggml_backend_t backend_res = ggml_backend_sched_get_tensor_backend(sched.get(), t_logits);
++            ggml_backend_t backend_res = ggml_backend_sched_get_tensor_backend(rsi_cur_sched(sched), t_logits);
+             GGML_ASSERT(backend_res != nullptr);
+             GGML_ASSERT(logits.data != nullptr);
+ 
+@@ -2456,7 +2640,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         if (embd.data && t_embd_span) {
+             output_embd_spans(ubatch, t_embd_span);
+         } else if (embd.data && t_embd && n_outputs > 0) {
+-            ggml_backend_t backend_embd = ggml_backend_sched_get_tensor_backend(sched.get(), t_embd);
++            ggml_backend_t backend_embd = ggml_backend_sched_get_tensor_backend(rsi_cur_sched(sched), t_embd);
+             GGML_ASSERT(backend_embd != nullptr);
+ 
+             switch (cparams.pooling_type) {
+@@ -2526,7 +2710,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+ 
+             // the device buffer replaces the host extraction, see build_h_nextn_dev()
+             if (embd_nextn.data && t_h_nextn && n_rows > 0 && cparams.pooling_type == LLAMA_POOLING_TYPE_NONE && !write_h_nextn) {
+-                ggml_backend_t backend_h = ggml_backend_sched_get_tensor_backend(sched.get(), t_h_nextn);
++                ggml_backend_t backend_h = ggml_backend_sched_get_tensor_backend(rsi_cur_sched(sched), t_h_nextn);
+                 GGML_ASSERT(backend_h != nullptr);
+ 
+                 const uint32_t n_embd  = hparams.n_embd_out();
+@@ -2549,10 +2733,13 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+             const auto stride = n_vocab;
+ 
+             // async copy the sampling data from the backend to the host
+-            copy_tensor_async_rows(res->t_sampled,        sampling.sampled,    1,      n_outputs_prev, sched.get());
+-            copy_tensor_async_rows(res->t_sampled_logits, sampling.logits,     stride, n_outputs_prev, sched.get(), &sampling.logits_count);
+-            copy_tensor_async_rows(res->t_sampled_probs,  sampling.probs,      stride, n_outputs_prev, sched.get(), &sampling.probs_count);
+-            copy_tensor_async_rows(res->t_candidates,     sampling.candidates, stride, n_outputs_prev, sched.get(), &sampling.candidates_count);
++            copy_tensor_async_rows(res->t_sampled, sampling.sampled, 1, n_outputs_prev, rsi_cur_sched(sched));
++            copy_tensor_async_rows(res->t_sampled_logits, sampling.logits, stride, n_outputs_prev, rsi_cur_sched(sched),
++                                   &sampling.logits_count);
++            copy_tensor_async_rows(res->t_sampled_probs, sampling.probs, stride, n_outputs_prev, rsi_cur_sched(sched),
++                                   &sampling.probs_count);
++            copy_tensor_async_rows(res->t_candidates, sampling.candidates, stride, n_outputs_prev, rsi_cur_sched(sched),
++                                   &sampling.candidates_count);
+         }
+ 
+         n_outputs_prev += n_outputs;
+@@ -2636,6 +2823,8 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+     // wait for the computation to finish (automatically done when obtaining the model output)
+     //synchronize();
+ 
++    rsi_sched_active = nullptr;
++
+     return 0;
+ }
+ 
+@@ -2832,7 +3021,7 @@ bool llama_context::extract_layer_inputs(const llm_graph_result * res, size_t to
+         const size_t dst_offset = token_offset * row_floats;
+         GGML_ASSERT(dst_offset + nfloats <= embd_layer_inp[il].size);
+ 
+-        ggml_backend_t backend = ggml_backend_sched_get_tensor_backend(sched.get(), t);
++        ggml_backend_t backend = ggml_backend_sched_get_tensor_backend(rsi_cur_sched(sched), t);
+         GGML_ASSERT(backend != nullptr);
+         // Tensor-split backends require a zero source offset.
+         ggml_backend_tensor_get_async(backend, t, embd_layer_inp[il].data + dst_offset, 0, nbytes);
+@@ -3104,7 +3293,7 @@ llm_graph_params llama_context::graph_params(
+         /*.cparams     =*/ cparams,
+         /*.ubatch      =*/ ubatch,
+         /*.gtype       =*/ gtype,
+-        /*.sched       =*/ sched.get(),
++        /*.sched       =*/ rsi_cur_sched(sched),
+         /*.backend_cpu =*/ backend_cpu,
+         /*.cvec        =*/ cvec.get(),
+         /*.loras       =*/ loras.get(),
+@@ -3166,13 +3355,14 @@ ggml_status llama_context::graph_compute(
+ 
+     copy_experts.reset();
+ 
+-    auto status = ggml_backend_sched_graph_compute_async(sched.get(), gf);
++    ggml_backend_sched_t act_sched = rsi_cur_sched(sched);
++    auto status = ggml_backend_sched_graph_compute_async(act_sched, gf);
+     if (status != GGML_STATUS_SUCCESS) {
+         LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
+     }
+ 
+     // stop polling while the other backends wrap up
+-    if (tp != nullptr && pause_fn != nullptr && ggml_backend_sched_get_n_splits(sched.get()) > 1) {
++    if (tp != nullptr && pause_fn != nullptr && ggml_backend_sched_get_n_splits(act_sched) > 1) {
+         pause_fn(tp);
+     }
+ 
+diff --git a/src/llama-context.h b/src/llama-context.h
+index e7ababe..82e6309 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -518,3 +518,6 @@ private:
+ 
+     mutable int32_t n_reused = 0; // number of times the previous graph was reused
+ };
++
++// Issue the next target lookup while the draft runs.
++extern "C" void rsi_prefetch_engram_anchor(llama_context * ctx, llama_token tok, llama_pos pos, llama_seq_id seq);
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index db30860..2b04b55 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -1,3 +1,5 @@
++#include "ggml-cuda.h"
++#include "../ggml/src/pvc-turbo.h"
+ #include "llama-moe-cache.h"
+ 
+ #include "llama-graph.h"
+@@ -965,7 +967,44 @@ struct llama_moe_cache::impl {
+         st.bytes  += bytes;
+ 
+         // the next copy synchronizes the backend before it changes the slot map again
+-        ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
++        bool custom28 = false;
++        if (getenv("R28") && ggml_backend_is_cuda(backend) && has_cpu && g.lru.n_filled == g.n_slots && n_tokens >= 2 &&
++            n_tokens <= 4 && n_used == 6 && n_nodes == 10) {
++            GGML_ASSERT(n_used == 6 && n_tokens <= 24 && n_nodes == 10);
++            ggml_tensor *x = nullptr, *out = nullptr;
++            float limit = 0;
++            int matrices = 0;
++            for (int i = 0; i < n_nodes; i++) {
++                auto *t = ggml_graph_node(graph, i);
++                if (t->op == GGML_OP_MUL_MAT_ID) {
++                    matrices++;
++                    GGML_ASSERT(!t->src[3] && !t->src[4]);
++                    if (strstr(t->name, "ffn_moe_gate-"))
++                        x = t->src[1];
++                    if (strstr(t->name, "ffn_moe_down-"))
++                        out = t;
++                }
++                if (t->op == GGML_OP_GLU)
++                    memcpy(&limit, &t->op_params[3], 4);
++            }
++            GGML_ASSERT(matrices == 3 && limit == 10 && x && out && x->type == GGML_TYPE_F32 &&
++                        out->type == GGML_TYPE_F32);
++            GGML_ASSERT(ggml_is_contiguous(x) && ggml_is_contiguous(out) && ggml_nelements(x) == n_tokens * 5120 &&
++                        ggml_nelements(out) == n_tokens * 5120 * 6);
++
++            void *r11s = r11_backend_stream(backend);
++            if (r11s)
++                r28_set_stream(r11_backend_device(backend), r11s);
++            else if (!fills.empty())
++                ggml_backend_synchronize(backend);
++            custom28 = r28_begin(il, n_tokens, ids.data(), (const int *)l.slot_map->data, g.n_slots,
++                                 (const float *)x->data, (float *)out->data, limit, g.banks[0]->type, g.banks[2]->type,
++                                 (const char *)g.banks[0]->data, (const char *)g.banks[1]->data,
++                                 (const char *)g.banks[2]->data, g.banks[0]->nb[2], g.banks[2]->nb[2]);
++        }
++        if (!custom28) {
++            ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
++        }
+ 
+         return true;
+     }
+diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
+index 419a852..182fa36 100644
+--- a/src/models/deepseek41.cpp
++++ b/src/models/deepseek41.cpp
+@@ -1,5 +1,6 @@
+-#include "models.h"
++#include "models/models.h"
+ #include "llama-impl.h"
++#include "llama-context.h"
+ 
+ #include "llama-kv-cache-dsv4.h"
+ 
+@@ -303,25 +304,46 @@ private:
+ };
+ 
+ void llm_graph_input_dsv41::set_input(const llama_ubatch * ubatch) {
++    static const bool r41dbg = getenv("RSI_GC") != nullptr;
++    const int64_t r41_t0 = ggml_time_us();
++    int64_t r41_prev = 0, r41_hash = 0, r41_pre = 0, r41_set = 0;
++    size_t r41_nrows = 0;
+     if (!engram_ids.empty()) {
+         // a token shared by several sequences has the same history in each, so its first sequence resolves it
+         std::vector<llama_token> prev;
++        int64_t t=ggml_time_us();
+         mctx->get_raw()->get_prev_tokens(*ubatch, model.hparams.ple_ngram_size - 1, prev);
++        r41_prev=ggml_time_us()-t;
+         // hash all Engram layers first so a lazily read table gets one batched readahead before the first gather
+         std::vector<std::vector<int32_t>> ids(engram_ids.size());
+         std::vector<int32_t> all;
++        t=ggml_time_us();
+         for (size_t e = 0; e < engram_ids.size(); ++e) {
+             model.engram_hash((int) e, *ubatch, prev, ids[e]);
+             all.insert(all.end(), ids[e].begin(), ids[e].end());
+         }
++        r41_hash=ggml_time_us()-t;
++        r41_nrows=all.size();
++        t=ggml_time_us();
+         if (model.can_prefetch.count(model.per_layer_tok_embd)) {
+-            llama_prefetch_rows(model.per_layer_tok_embd, all.data(), all.size());
++            const size_t n0 = ids.empty() ? 0 : ids[0].size();
++            llama_prefetch_rows(model.per_layer_tok_embd, all.data(), n0);
++            if (all.size() > n0) {
++                std::vector<int32_t> tail(all.begin() + n0, all.end());
++                const ggml_tensor *tab = model.per_layer_tok_embd;
++                model.prefetch_tail = std::async(std::launch::async, [tab, tail = std::move(tail)]() {
++                    llama_prefetch_rows(tab, tail.data(), tail.size());
++                });
++            }
+         }
++        r41_pre=ggml_time_us()-t;
++        t=ggml_time_us();
+         for (size_t e = 0; e < engram_ids.size(); ++e) {
+             if (engram_ids[e]->buffer) {
+                 ggml_backend_tensor_set(engram_ids[e], ids[e].data(), 0, ids[e].size()*sizeof(int32_t));
+             }
+         }
++        r41_set=ggml_time_us()-t;
+     }
+ 
+     // embedding (image) tokens are hashed DEAD and get no Engram contribution (gate 0)
+@@ -349,6 +371,8 @@ void llm_graph_input_dsv41::set_input(const llama_ubatch * ubatch) {
+         }
+         ggml_backend_tensor_set(cand_pin, pin.data(), 0, pin.size()*sizeof(float));
+     }
++    if (r41dbg) fprintf(stderr, "R41IN nt=%u prev=%.3f hash=%.3f pre=%.3f set=%.3f total=%.3f rows=%zu\n",
++        ubatch->n_tokens, r41_prev/1e3, r41_hash/1e3, r41_pre/1e3, r41_set/1e3, (ggml_time_us()-r41_t0)/1e3, r41_nrows);
+ }
+ 
+ bool llm_graph_input_dsv41::can_reuse(const llm_graph_params & params) {
+@@ -701,18 +725,30 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
+ 
+             if (n_stream == 1 && nt > 1) {
+                 if (ggml_is_quantized(raw_k->type)) {
+-                    // no REPEAT kernel for quantized types: byte-exact copies by doubling concats
+-                    ggml_tensor * rep = nullptr;
+-                    ggml_tensor * pw  = raw_k;
+-                    for (int64_t n = nt; n > 0; n >>= 1) {
+-                        if (n & 1) {
+-                            rep = rep ? ggml_concat(ctx0, rep, pw, 3) : pw;
+-                        }
+-                        if (n > 1) {
+-                            pw = ggml_concat(ctx0, pw, pw, 3);
++                    if (getenv("R12_VIEW") && raw_k->ne[3] == 1 && ggml_is_contiguous_to_3(raw_k)) {
++                        // The dim-2 CUDA concat reads one window per stream via nb[3].
++                        // A read-only broadcast is sufficient. No change to dim 0..2, cache or mask.
++                        const size_t nbytes = ggml_nbytes(raw_k);
++                        raw_k = ggml_view_4d(ctx0, raw_k, raw_k->ne[0], raw_k->ne[1], raw_k->ne[2], nt, raw_k->nb[1],
++                                             raw_k->nb[2], 0, 0);
++                        GGML_ASSERT(ggml_nbytes(raw_k) == nbytes && ggml_is_contiguous_to_3(raw_k));
++                        static int seen = 0;
++                        if (++seen <= 4)
++                            fprintf(stderr, "R12V nt=%lld bytes=%zu\n", (long long)nt, nbytes);
++                    } else {
++                        // no REPEAT kernel for quantized types: byte-exact copies by doubling concats
++                        ggml_tensor *rep = nullptr;
++                        ggml_tensor *pw = raw_k;
++                        for (int64_t n = nt; n > 0; n >>= 1) {
++                            if (n & 1) {
++                                rep = rep ? ggml_concat(ctx0, rep, pw, 3) : pw;
++                            }
++                            if (n > 1) {
++                                pw = ggml_concat(ctx0, pw, pw, 3);
++                            }
+                         }
++                        raw_k = rep;
+                     }
+-                    raw_k = rep;
+                 } else {
+                     raw_k = ggml_repeat_4d(ctx0, raw_k, n_embd_head, 1, n_raw, nt);
+                 }
+@@ -780,6 +816,64 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
+     return out;
+ }
+ 
++extern "C" void rsi_prefetch_engram_anchor(llama_context *ctx_dft, llama_token tok, llama_pos pos, llama_seq_id seq) {
++    if (!ctx_dft)
++        return;
++    llama_context *ctx_tgt = ctx_dft->get_cparams().ctx_other;
++    if (!ctx_tgt)
++        return;
++    const llama_model &model_base = ctx_tgt->get_model();
++    if (model_base.arch != LLM_ARCH_DEEPSEEK41)
++        return;
++    const auto &model = static_cast<const llama_model_deepseek41 &>(model_base);
++    if (model.hparams.ple_ngram_size != 4 || !model.per_layer_tok_embd || model.hparams.ple_n_heads == 0 ||
++        model.hparams.ple_n_modules == 0)
++        return;
++    if (!model.can_prefetch.count(model.per_layer_tok_embd))
++        return;
++    auto *kv = static_cast<llama_kv_cache_dsv4 *>(ctx_tgt->get_memory());
++    if (!kv)
++        return;
++    llama_kv_cache *swa = kv->get_raw() ? kv->get_raw()->get_swa() : nullptr;
++    if (!swa || seq < 0)
++        return;
++    const auto &cells = swa->get_cells(seq);
++    std::vector<llama_token> prev(3, LLAMA_TOKEN_NULL);
++    for (int s = 1; s <= 3; ++s) {
++        llama_pos p = pos - s;
++        if (p >= 0)
++            prev[2 - (s - 1)] = cells.seq_pos_tok_le(seq, p);
++    }
++    llama_token tbuf[1] = {tok};
++    llama_pos pbuf[1] = {pos};
++    int32_t nseq[1] = {1};
++    llama_seq_id seqbuf[1] = {seq};
++    llama_seq_id *sptr[1] = {seqbuf};
++    llama_ubatch u{};
++    u.b_equal_seqs = 1;
++    u.n_tokens = 1;
++    u.n_seq_tokens = 1;
++    u.n_seqs = 1;
++    u.n_seqs_unq = 1;
++    u.n_pos = 1;
++    u.token = tbuf;
++    u.pos = pbuf;
++    u.n_seq_id = nseq;
++    u.seq_id = sptr;
++    u.seq_id_unq = seqbuf;
++    std::vector<int32_t> all;
++    for (uint32_t e = 0; e < model.hparams.ple_n_modules; ++e) {
++        std::vector<int32_t> ids;
++        model.engram_hash((int)e, u, prev, ids);
++        all.insert(all.end(), ids.begin(), ids.end());
++    }
++    if (all.empty())
++        return;
++    const ggml_tensor *tab = model.per_layer_tok_embd;
++    model.prefetch_anchor = std::async(
++        std::launch::async, [tab, all = std::move(all)]() { llama_prefetch_rows(tab, all.data(), all.size()); });
++}
++
+ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+     llama_model_deepseek4::graph(params, no_build{}) {
+     const auto & model = static_cast<const llama_model_deepseek41 &>(this->model);
+@@ -799,24 +893,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+     ggml_build_forward_expand(gf, inp_dsv4->get_raw()->self_attn_mask.raw);
+ 
+     auto inp41 = std::make_unique<llm_graph_input_dsv41>(model, inp_dsv4->mctx);
+-    // embedding input has no token ids: it skips Engram, like the reference's masked (image) positions
+-    // the gathers go right after the token embeddings, so they share the first graph split (the table stays on the host)
+-    std::vector<ggml_tensor *> engram_rows;
+-    for (int il = 0; ubatch.token && hparams.ple_n_heads > 0 && il < n_layer; ++il) {
+-        if (!hparams.is_ple(il)) {
+-            continue;
+-        }
+-        ggml_tensor * ids = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, (int64_t) hparams.ple_n_heads*n_tokens);
+-        ggml_set_name(ids, ("engram_ids-" + std::to_string(il)).c_str());
+-        ggml_set_input(ids);
+-        inp41->engram_ids.push_back(ids);
+-
+-        ggml_tensor * rows = ggml_get_rows(ctx0, model.per_layer_tok_embd, ids);
+-        rows = ggml_reshape_2d(ctx0, rows, hparams.ple_head_dim*hparams.ple_n_heads, n_tokens);
+-        cb(rows, "engram_rows", il);
+-        ggml_build_forward_expand(gf, rows);
+-        engram_rows.push_back(rows);
+-    }
++    llm_graph_input_dsv41 * inp41_raw = inp41.get();
+     ggml_tensor * engram_keep = nullptr;
+     if (hparams.ple_n_heads > 0 && ubatch.token && ubatch.embd) {
+         engram_keep = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, 1, n_tokens);
+@@ -849,8 +926,15 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+         const auto & layer = model.layers[il];
+ 
+         const int e = model.engram_index(il);
+-        if (e >= 0 && !engram_rows.empty()) {
+-            inpL = build_engram(model, inpL, engram_rows[e], engram_keep, il);
++        if (e >= 0 && ubatch.token && hparams.ple_n_heads > 0) {
++            ggml_tensor *ids = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, (int64_t)hparams.ple_n_heads * n_tokens);
++            ggml_set_name(ids, ("engram_ids-" + std::to_string(il)).c_str());
++            ggml_set_input(ids);
++            inp41_raw->engram_ids.push_back(ids);
++            ggml_tensor *rows = ggml_get_rows(ctx0, model.per_layer_tok_embd, ids);
++            rows = ggml_reshape_2d(ctx0, rows, hparams.ple_head_dim * hparams.ple_n_heads, n_tokens);
++            cb(rows, "engram_rows", il);
++            inpL = build_engram(model, inpL, rows, engram_keep, il);
+             cb(inpL, "engram_out", il);
+         }
+ 
+diff --git a/src/models/models.h b/src/models/models.h
+index ebb1f21..0e2b0c2 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -6,6 +6,7 @@
+ 
+ // note: almost all graphs require at least sqrtf, so include cmath globally
+ #include <cmath>
++#include <future>
+ #include <map>
+ 
+ class llama_memory_hybrid_idx_context;
+@@ -1540,6 +1541,11 @@ struct llama_model_xing4_0 : public llama_model_base {
+ 
+ 
+ struct llama_model_deepseek41 : public llama_model_deepseek4 {
++    // Single slot. Finish background reads before the base class
++    // destroys the memory mappings that hold the Engram tensors.
++    mutable std::future<void> prefetch_anchor;
++    mutable std::future<void> prefetch_tail;
++
+     llama_model_deepseek41(const struct llama_model_params & params) : llama_model_deepseek4(params) {}
+     void load_arch_hparams(llama_model_loader & ml) override;
+     void load_arch_tensors(llama_model_loader & ml) override;

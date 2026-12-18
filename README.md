@@ -1,20 +1,23 @@
 # PVC: Paged Virtual Context for llama.cpp
 
-PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) that saves the work your model does as it reads, so you can reuse it later.
+PVC saves the work [llama.cpp](https://github.com/ggml-org/llama.cpp) does when it reads a conversation. Restart the server, resend the conversation with the same session ID and PVC can pick up from the matching saved state. Your model weights stay unchanged.
 
-- **[GPT-OSS 120B support.](receipts/gpt-oss-120b/README.md)** PVC reused all 10,233 saved cells after a restart with an 8,192-token window. Tested with MXFP4 weights and F16 KV cache.
-- **[3.8× faster generation at 300K tokens.](receipts/m40-300k/README.md)** 4.58 to 17.33 tokens/s on four Tesla M40s in a development test.
-- **[Recall at 3.8× the native window.](receipts/july-990k/README.md)** Qwen3.6 retrieved an exact code from 990,000 tokens back in a separate test.
-- **[Resistance to context rot.](receipts/agent-session/README.md)** Qwen4 repeated a 34-line brief word for word four hours later.
-- **Persistent sessions.** Resume a saved conversation after a server restart.
-- **Compile once, reuse the page.** Ask new questions without a full reread.
-- **[Stitch pages on demand.](docs/LIBRARY.md)** Combine a saved reference with a work page, ask questions and unload it. Experimental Qwen4 CLI.
-- **Shareable knowledge.** Share a read-only snapshot across compatible sessions.
-- **Overnight compilation.** Prepare a codebase for queries the next morning.
-- **Local, private and open source.** Keep your data on your hardware. MIT licensed.
-- **No retraining required.** Keep your existing model weights.
+**New · [PVC Turbo for DeepSeek V4.1 Flash](turbo/README.md)**
 
-[Watch the walkthrough (4:12)](https://drawson5570.github.io/pvc/#video) · [Build PVC](#build) · [Try the restart example](#run-restart-and-recall) · [Measurements](#measured)
+On four 24 GB Tesla M40s, a development build generated the same 1,008-token coding answer at **15.69 tokens/s** with a cold lookup table and **16.21 tokens/s** with a warm one. The corresponding controls ran at 14.13 and 16.07 tokens/s. [Compare the runs and output checks](receipts/deepseek41/README.md).
+
+## Choose a build
+
+| I want to… | Start here |
+|---|---|
+| Resume Qwen4 or GPT-OSS sessions after a restart | [Main PVC build](#build) · [Restart example](#run-restart-and-recall) · [GPT-OSS 120B results](receipts/gpt-oss-120b/README.md) |
+| Reuse a DeepSeek session or a common chat preamble | [DeepSeek PVC](turbo/deepseek/README.md#build) |
+| Accelerate DeepSeek on four M40s | [PVC Turbo, with or without session storage](turbo/deepseek/README.md#four-m40-launch) |
+| Prepare a Qwen4 reference and reuse it across jobs | [Page library and stitching](docs/LIBRARY.md) |
+
+DeepSeek is experimental and uses its own pinned llama.cpp revision. Choose one build path. The instructions below cover the main PVC series.
+
+[Watch the walkthrough (4:12)](https://drawson5570.github.io/pvc/#video) · [Measurements](#measured) · [Limitations](LIMITATIONS.md) · [MIT license](LICENSE)
 
 <details>
 <summary>Video chapters</summary>
@@ -37,6 +40,7 @@ PVC is a patch series for [llama.cpp](https://github.com/ggml-org/llama.cpp) tha
 
 ## Highlights
 
+- **GPT-OSS 120B.** PVC reused all 10,233 saved cells after a restart with an 8,192-token window. The test used MXFP4 weights and F16 KV cache. [Restart results](receipts/gpt-oss-120b/README.md)
 - **Recalling the original brief.** About four hours into one agent session, the agent was asked to recite, word for word, the 34-line brief it had read at the start. With **380,575 tokens** in its context it reproduced **all 34 lines exactly**. The session went on to 525,700 tokens and was still writing at 16.8 tokens/s. (Qwen4-35B-A3B Q8_0, three Tesla M40s, development build; [receipt](receipts/agent-session/README.md))
 - **2.57× faster prompt compilation on a large page.** With 485,129 cells already saved, compiling 10,000 more tokens took 198.11 seconds, down from 509.17. The page and all four sidecars matched byte for byte. One paired development run on four Tesla M40s, Qwen4-35B-A3B Q8_0. [Measurements and limits](receipts/compile-speed/README.md)
 - **Fast at 300,000 tokens.** The first reads finished 4.7 seconds apart. Generating 384 tokens took 22 seconds with PVC and 84 seconds with plain llama.cpp. Decode speed reached **17.33 tokens/s with PVC, 4.58 without**, on four Tesla M40s ([receipt](receipts/m40-300k/README.md)). At 200,000 tokens on three M40s: 19.51 against 6.21 ([receipt](receipts/dev-build/README.md)). Development build, earlier Q4_K_M file.
@@ -72,14 +76,14 @@ At 100,000 tokens a warm turn re-reads a 2,044-token window, so a warm turn on a
 The model attends to the page and the live cache together.
 For hybrid models such as Qwen4 the page also holds the recurrent state.
 
-The page format can hold pages joined from separately compiled parts, but this release ships no tool to join pages, so that is not claimed here.
+The experimental [page library CLI](docs/LIBRARY.md) can join a saved reference and a work page into a separate Qwen4 snapshot. Attaching that snapshot automatically to an active chat is still planned.
 
 The series also carries CUDA decode work for older NVIDIA GPUs (Tesla M40, sm_52).
 Most of it is off unless you turn it on. With the nine switches of the M40 profile on, decoding gave the same tokens and top-5 log-probabilities as with them off (see Measured). `GGML_CUDA_MMVDQ` is not bit-identical and stays opt-in.
 
 ## What is in the series
 
-The patches in [patches/](patches/) apply in order to one upstream commit, pinned in [pins/llama.cpp](pins/llama.cpp).
+The main patches in [patches/](patches/) apply in order to the commit in [pins/llama.cpp](pins/llama.cpp). The [DeepSeek patches](turbo/deepseek/patches/) use a separate checkout.
 
 | Patches | What they do |
 |---|---|
@@ -105,7 +109,7 @@ Some commit messages quote timings from development runs. Only the numbers in th
 
 ## Build
 
-You need Git, CMake 3.24 or newer, a C++17 compiler, Python 3 for the example scripts and, for NVIDIA GPUs, the CUDA toolkit.
+For DeepSeek, use the [separate build instructions](turbo/deepseek/README.md#build). For the main series, you need Git, CMake 3.24 or newer, a C++17 compiler, Python 3 for the example scripts and, for NVIDIA GPUs, the CUDA toolkit.
 From this directory:
 
 ```bash
@@ -122,7 +126,7 @@ For a container build: `docker build -t pvc .` (CUDA 12.0, sm_52 and sm_86). The
 
 ## Model
 
-The tested model is the Q4_K_M GGUF of Qwen/Qwen4-35B-A3B published by ggml-org:
+The Qwen4 restart example uses the Q4_K_M GGUF of Qwen/Qwen4-35B-A3B published by ggml-org:
 <https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF>. It is split into three files:
 
 | File | sha256 |
@@ -177,6 +181,8 @@ Pages are large: the example's 68-cell page is 67.7 MB plus a 66 MB recurrent-st
 Keep one parallel slot (`-np 1`). Read [LIMITATIONS.md](LIMITATIONS.md) before you expose the server to anyone else.
 
 ## Supported hardware
+
+This section covers the main series. See the [DeepSeek hardware requirements](turbo/deepseek/README.md#four-m40-launch) for Turbo.
 
 - NVIDIA GPUs with CUDA. Tested on a Tesla M40 (sm_52) and an RTX 3080 (sm_86), built with CUDA 11.8.
 - Tesla M40 notes:

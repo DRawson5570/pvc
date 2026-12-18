@@ -1,0 +1,4 @@
+{"case": 1, "prefix": 52, "reused": false, "recorded": true, "seconds": 21.43, "completion_tokens": 3}
+{"case": 2, "prefix": 52, "reused": true, "recorded": false, "seconds": 1.57, "completion_tokens": 3}
+{"case": 3, "prefix": 52, "reused": false, "recorded": true, "seconds": 5.29, "completion_tokens": 3}
+{"case": 4, "prefix": 52, "reused": true, "recorded": false, "seconds": 1.42, "completion_tokens": 3}

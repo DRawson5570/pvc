@@ -1,0 +1,181 @@
+--- a/tools/server/pvc41-store.h
++++ b/tools/server/pvc41-store.h
+@@ -12,6 +12,8 @@
+ #include <cstdlib>
+ #include <fstream>
+ #include <regex>
++#include <mutex>
++#include <algorithm>
+ 
+ // Linux, one server process per private page directory. A named request
+ // always supplies its full token prefix. Never trust client-provided paths.
+@@ -45,6 +47,36 @@
+     std::string preamble_sha;
+     std::string auxiliary_sha;
+ 
++    // Two bounded records per server. HTTP workers publish only a length
++    // and a digest derived from synthetic questions, never a conversation.
++    struct boundary {
++        size_t n = 0;
++        digest sha{};
++    };
++    std::mutex boundary_lock;
++    boundary pending[2]{};
++    bool automatic = false;
++    static std::string shared_id(bool aux) {
++        return aux ? "pvc41-auto-title-v1" : "pvc41-auto-main-v1";
++    }
++    void note_boundary(bool aux, const llama_tokens & a, const llama_tokens & b) {
++        const auto n = (size_t) (std::mismatch(a.begin(), a.end(), b.begin(), b.end()).first - a.begin());
++        if (n < 16 || n >= std::min(a.size(), b.size()) || n >= capacity) return;
++        boundary candidate{n, hash_sha256(a.data(), n * sizeof(llama_token))};
++        std::lock_guard<std::mutex> lock(boundary_lock);
++        pending[aux] = candidate;
++    }
++    size_t verified_boundary(bool aux, const llama_tokens & input) {
++        if (!automatic) return 0;
++        boundary c;
++        {
++            std::lock_guard<std::mutex> lock(boundary_lock);
++            c = pending[aux];
++        }
++        if (!c.n || input.size() <= c.n) return 0;
++        return c.sha == hash_sha256(input.data(), c.n * sizeof(llama_token)) ? c.n : 0;
++    }
++
+     static void check(bool ok, const char * msg) {
+         if (!ok) throw std::runtime_error(msg);
+     }
+@@ -79,6 +111,8 @@
+             check(std::regex_match(value, std::regex("[0-9a-f]{64}")), "PVC41 invalid preamble digest");
+             return value;
+         };
++        const auto * auto_setting = std::getenv("LLAMA_PVC_AUTO_PREAMBLE");
++        automatic = auto_setting && std::string(auto_setting) == "1";
+         preamble_sha = digest_from_env("LLAMA_PVC_PREAMBLE_SHA256");
+         auxiliary_sha = digest_from_env("LLAMA_PVC_AUX_SHA256");
+         char arch[64] = {};
+@@ -111,11 +145,25 @@
+         slot.prompt_clear();
+         // A chat's own page always wins. A bad page is an error, never
+         // silently bypassed. Only a miss or a non-append can use the seed.
++        check(id != shared_id(false) && id != shared_id(true), "PVC41 automatic preamble is read-only");
+         check((preamble_sha.empty() || id != "pvc41-warm-" + preamble_sha) &&
+               (auxiliary_sha.empty() || id != "pvc41-warm-" + auxiliary_sha), "PVC41 preamble is read-only");
+         if (!restore(slot, id, input, {})) load_seed(slot, input, preamble_sha);
+     }
+ 
++    // Only one rotating page per class, in addition to optional pinned seeds.
++    // A prefix produced by an old template cannot override mismatching tokens.
++    template<class Slot>
++    size_t prepare_auto(Slot & slot, bool aux, const llama_tokens & input) {
++        const size_t n = verified_boundary(aux, input);
++        if (!n) return 0;
++        if (slot.prompt.tokens.get_tokens().empty() &&
++            restore(slot, shared_id(aux), input, {})) {
++            LOG_INF("PVC41: reused automatically recorded preamble\n");
++        }
++        return slot.prompt.tokens.get_tokens().size() < n ? n : 0;
++    }
++
+     // Seed files are generated from synthetic input. Never promote a live
+     // conversation to a shared prefix. Anonymous calls never save a page.
+     template<class Slot>
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -271,6 +271,7 @@
+ 
+ struct server_slot {
+     int id;
++    size_t pvc41_boundary = 0;
+ 
+     llama_context * ctx_tgt = nullptr;
+     llama_context * ctx_dft = nullptr;
+@@ -2106,6 +2107,7 @@
+             slot.smpl.reset();
+         }
+ 
++        slot.pvc41_boundary = 0;
+         if (pvc41.capacity && task.type == SERVER_TASK_TYPE_COMPLETION) {
+             try {
+                 if (task.params.pvc41_session.empty()) {
+@@ -2119,6 +2121,11 @@
+                     }
+                     pvc41.load(slot, task.params.pvc41_session, task.tokens.get_tokens());
+                 }
++                if (pvc41.automatic && task.params.res_type == TASK_RESPONSE_TYPE_OAI_CHAT &&
++                    task.params.cache_prompt && slot.lora.empty() && !task.tokens.has_mtmd) {
++                    slot.pvc41_boundary = pvc41.prepare_auto(slot, task.params.pvc41_session.empty(),
++                                                           task.tokens.get_tokens());
++                }
+             } catch (const std::exception & e) {
+                 slot.prompt_clear();
+                 send_error(task, e.what(), ERROR_TYPE_INVALID_REQUEST);
+@@ -4377,6 +4384,19 @@
+ 
+                     slot.mem.seq_rm(slot.id, p0, -1);
+ 
++                    // Previous prompt batch has now finished on both target and
++                    // draft. Snapshot before appending any user-specific token.
++                    if (slot.pvc41_boundary && (size_t) slot.prompt.n_tokens() == slot.pvc41_boundary) {
++                        const bool aux = slot.task->params.pvc41_session.empty();
++                        try {
++                            pvc41.save(slot, pvc41_store::shared_id(aux));
++                            LOG_INF("PVC41: recorded %zu automatic preamble tokens\n", slot.pvc41_boundary);
++                        } catch (const std::exception & e) {
++                            LOG_WRN("PVC41: optional preamble save skipped: %s\n", e.what());
++                        }
++                        slot.pvc41_boundary = 0;
++                    }
++
+                     // shared prompt prefix: once it is processed, the children continue from it with their own prompt
+                     bool wait_shared = false;
+                     if (slot.task->n_tokens_shared > 0) {
+@@ -4518,6 +4538,10 @@
+                         slot.set_batch_decision(batch, slot.prompt.n_tokens());
+                         slot.prompt.tokens.push_back(cur_tok);
+ 
++                        if (slot.pvc41_boundary && (size_t) slot.prompt.n_tokens() == slot.pvc41_boundary) {
++                            break;
++                        }
++
+                         // break at the last user message, or at user messages at least min step past the last checkpoint
+                         if (do_checkpoint && spans.is_user_start(slot.prompt.n_tokens())) {
+                             const auto pos = slot.prompt.n_tokens();
+@@ -6060,6 +6084,36 @@
+         auto res = create_response();
+         std::vector<raw_buffer> files;
+         json body = json::parse(req.body);
++        // Build two independent prompts without the user's message. Only
++        // plain first-turn chat requests with a system prompt qualify.
++        if (ctx_server.pvc41.automatic && body.contains("messages") && body["messages"].is_array() &&
++            body["messages"].size() == 2) {
++            try {
++                const auto & messages = body.at("messages");
++                const bool aux = !body.contains("session_id");
++                if (messages.at(0).at("role") == "system" && messages.at(0).at("content").is_string() &&
++                    messages.at(1).at("role") == "user" &&
++                    (aux ? !body.contains("tools") || body.at("tools").empty() :
++                     body.at("session_id").get<std::string>().rfind("ses_", 0) == 0)) {
++                    auto synthetic = [&](const char * text) -> llama_tokens {
++                        json clean = body;
++                        clean["messages"][1] = json{{"role", "user"}, {"content", text}};
++                        common_chat_session synthetic_session;
++                        std::vector<raw_buffer> synthetic_files;
++                        const auto rendered = oaicompat_chat_params_parse(ctx_server.vocab, clean,
++                            meta->chat_params, synthetic_files, synthetic_session);
++                        const auto prompts = tokenize_input_prompts(ctx_server.vocab, nullptr, rendered.at("prompt"),
++                            true, true, ctx_server.init_opt);
++                        return prompts.at(0).get_tokens();
++                    };
++                    auto first = synthetic("Amber.");
++                    auto second = synthetic("Zinc.");
++                    ctx_server.pvc41.note_boundary(aux, first, second);
++                }
++            } catch (const std::exception &) {
++                LOG_WRN("PVC41: no synthetic boundary for this request\n");
++            }
++        }
+         common_chat_session session;
+         json body_parsed = oaicompat_chat_params_parse(
+             ctx_server.vocab,
