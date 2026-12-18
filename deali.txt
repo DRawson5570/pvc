@@ -1,0 +1,41 @@
+Deali on PVC | December 18, 2026
+================================
+
+Deali is the local Qwen4-35B-A3B Q8_0 model. These tests used the baseline
+server build with PVC enabled, before the new kernel experiments. One slot
+on five Tesla M40s (one 24 GB and four 12 GB), split 14.5,6,7,7,6.5.
+The live window was 8,192 tokens. These were short prompts with no cached
+prompt tokens. The tests measure generation speed, not long-context
+performance, answer quality or the gain from enabling PVC.
+
+Server measurements
+-------------------
+
+Task       Input   Output   Prompt ms   Decode ms   Tokens/s
+Python        32      256    1073.351    8911.534      28.61
+Prose         38      256    1142.454    8721.053      29.24
+Python A      32      512    1052.922   18194.682      28.09
+Python B      32      512    1011.701   18184.845      28.10
+
+The server times the intervals between generated tokens. Divide the
+output count minus one by the decode time in seconds. For example,
+255 / 8.911534 = 28.61 tokens/s. Prompt processing is separate.
+
+The two 512-token runs produced identical text. SHA-256 of the UTF-8 output
+0c8ab32a0f6ebf1e375d802051e16373e52819f1d5be1f4e446b552d2c7d4c56
+
+Test settings
+-------------
+
+The /completion requests used temperature 0, seed 42, cache_prompt false,
+n_probs 5 and ignore_eos true to generate exactly 256 or 512 tokens.
+Server options included -c 8192 --parallel 1 -b 4096 -ub 64 -ngl 99
+-t 8 -fa on --fit off. Each prompt ended with a newline.
+
+Python
+------
+Write a Python function named merge_sorted that merges two sorted integer lists in ascending order, preserving duplicates. Then explain its time and space complexity in two sentences.
+
+Prose
+-----
+Write three clear paragraphs explaining how a balanced binary search tree keeps its keys in order, why its height stays logarithmic, and one practical situation where it is preferable to a hash table.

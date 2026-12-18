@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PVC: Paged Virtual Context for llama.cpp</title>
 <meta name="description" content="PVC keeps a chat session's attention state on disk: every turn saved by itself, a page far larger than the live window, picked up again after a restart. A patch series for llama.cpp, MIT licensed.">
-<link rel="stylesheet" href="style.css?v=turbo-avg">
+<link rel="stylesheet" href="style.css?v=deali-1">
 </head>
 <body>
 
@@ -74,15 +74,15 @@
       <aside class="bench" aria-label="PVC generation speed">
         <p class="bench-kicker">Measured</p>
         <h2>PVC at 300,000 tokens</h2>
-        <p class="bench-label">Development build · Q4_K_M · four 24 GB Tesla M40s</p>
+        <p class="bench-label">Q4_K_M · Development build<br>4 × Tesla M40 24 GB</p>
         <div class="bar-row">
           <span class="bar-name">Plain llama.cpp</span>
-          <div class="bar-track"><div class="bar bar-plain" style="width:26.43%"></div></div>
+          <div class="bar-track"><div class="bar bar-plain" style="width:15.27%"></div></div>
           <span class="bar-val">4.58 tokens/s</span>
         </div>
         <div class="bar-row">
           <span class="bar-name">With PVC</span>
-          <div class="bar-track"><div class="bar bar-pvc" style="width:100%"></div></div>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:57.77%"></div></div>
           <span class="bar-val">17.33 tokens/s</span>
         </div>
         <p class="bench-note">Both runs generated 384 tokens after reading the same 300,000-token prompt.
@@ -90,20 +90,37 @@
       </aside>
       <aside class="bench" aria-label="PVC Turbo generation averages">
         <p class="bench-kicker">Measured</p>
-        <h2>PVC Turbo on DeepSeek V4.1 Flash</h2>
-        <p class="bench-label">Development builds · IQ2_XXS · four 24 GB Tesla M40s</p>
+        <h2>PVC Turbo on DeepSeek</h2>
+        <p class="bench-label">V4.1 Flash · IQ2_XXS · Development builds<br>4 × Tesla M40 24 GB</p>
         <div class="bar-row">
           <span class="bar-name">Early average</span>
-          <div class="bar-track"><div class="bar bar-plain" style="width:40.34%"></div></div>
+          <div class="bar-track"><div class="bar bar-plain" style="width:23.33%"></div></div>
           <span class="bar-val">7.0 tokens/s</span>
         </div>
         <div class="bar-row">
           <span class="bar-name">Turbo average</span>
-          <div class="bar-track"><div class="bar bar-pvc" style="width:90.47%"></div></div>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:52.33%"></div></div>
           <span class="bar-val">15.7 tokens/s</span>
         </div>
-        <p class="bench-note">The early tests mixed chat (5.04) and code (8.94). Both Turbo runs used the coding task with a cold cache (15.69 and 15.67).
+        <p class="bench-note">The early average mixes chat (5.04) and code (8.94). Turbo used two cold-cache coding runs (15.69 and 15.67).
           <a href="https://github.com/DRawson5570/pvc/tree/main/receipts/deepseek41">Compare matched runs →</a></p>
+      </aside>
+      <aside class="bench" id="deali" aria-label="Deali baseline generation speed">
+        <p class="bench-kicker">Measured</p>
+        <h2>Deali on PVC</h2>
+        <p class="bench-label">Qwen4-35B-A3B · Q8_0 · Baseline build<br>5 × Tesla M40 (one 24 GB, four 12 GB)</p>
+        <div class="bar-row">
+          <span class="bar-name">Python</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:95.37%"></div></div>
+          <span class="bar-val">28.61 tokens/s</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-name">Prose</span>
+          <div class="bar-track"><div class="bar bar-pvc" style="width:97.47%"></div></div>
+          <span class="bar-val">29.24 tokens/s</span>
+        </div>
+        <p class="bench-note">Each test generated 256 tokens from a short prompt. Two 512-token Python runs reached 28.09 and 28.10 tokens/s.
+          <a href="deali.txt">See Deali’s prompts and timings →</a></p>
       </aside>
     </div>
   </section>
