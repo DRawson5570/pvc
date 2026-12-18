@@ -1,0 +1,49 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:12.083
+DeepSeek helps speed up DeepSeek
+
+00:00:12.083 --> 00:00:49.625
+The five-token baseline
+
+00:00:49.625 --> 00:01:23.333
+Four GPUs versus nine
+
+00:01:23.333 --> 00:02:16.792
+How expert routing works
+
+00:02:16.792 --> 00:03:01.167
+Overlapping CPU and GPU work
+
+00:03:01.167 --> 00:03:58.750
+Are we copying the same thing?
+
+00:03:58.750 --> 00:04:31.958
+Inside a real CUDA trace
+
+00:04:31.958 --> 00:04:55.333
+Changing the math without changing the answer
+
+00:04:55.333 --> 00:05:31.375
+A coding test that finishes
+
+00:05:31.375 --> 00:06:22.583
+What the overnight team found
+
+00:06:22.583 --> 00:07:02.083
+Fetching rows while drafting
+
+00:07:02.083 --> 00:07:27.000
+Cold and warm results
+
+00:07:27.000 --> 00:08:05.917
+Testing the output
+
+00:08:05.917 --> 00:08:43.583
+Switching conversations with PVC
+
+00:08:43.583 --> 00:09:03.667
+The lighthouse test
+
+00:09:03.667 --> 00:09:24.832
+Run it yourself
