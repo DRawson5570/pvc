@@ -11,6 +11,9 @@ The first experimental profile targets **DeepSeek V4.1 Flash 1214 on four 24 GB 
 | DeepSeek sessions and reusable chat prefixes | [DeepSeek, mode `pvc`](deepseek/README.md#build) |
 | DeepSeek acceleration without the page store | [DeepSeek, mode `turbo`](deepseek/README.md#build) |
 | DeepSeek acceleration and persistent sessions | [DeepSeek, mode `both`](deepseek/README.md#build) |
+| Four-stage DeepSeek prompt processing with PVC | [DeepSeek, mode `pipeline`](deepseek/PIPELINE.md) |
 | Qwen4 or GPT-OSS | [Main PVC build](../README.md#build) |
 
 The four-GPU profile contains kernels with fixed shapes and hardware assumptions. Other models need their own validation. The main patch series and its existing M40 switches remain independent.
+
+See the [engine map](../docs/ENGINES.md) for platform differences, library inspection and the steps for moving an optimization between builds.

@@ -13,6 +13,7 @@ From the root of this repository, choose **one** mode.
 | `pvc` | 0001–0003 | Session save and restore, startup prefixes, automatic prefix replacement |
 | `turbo` | 0004 | Four-M40 kernels and scheduling, upstream context handling |
 | `both` | 0001–0004 | The combination used for the development speed tests |
+| `pipeline` | 0001–0005 | [Experimental pipelined prefill](PIPELINE.md) with PVC, Turbo, memory ceilings and safe handling of short tails |
 
 For the four-M40 profile, use x86-64 Linux with AVX, shared libraries, CMake, Git and a CUDA toolkit supporting sm_52. The original machine used CUDA 11.8 with GCC 11. We also compiled the package with CUDA 12.4 and GCC 13. Set the host compiler to match your toolkit.
 
@@ -23,6 +24,8 @@ cmake -S src/ds41-both -B build/ds41-both -DCMAKE_BUILD_TYPE=Release \
   -DGGML_CUDA_NCCL=OFF -DCMAKE_CUDA_ARCHITECTURES=52 -DLLAMA_USE_PREBUILT_UI=OFF
 cmake --build build/ds41-both --parallel 8 --target llama-server
 ```
+
+For pipelined prompt processing use the [pipeline build and launch commands](PIPELINE.md#build-and-compare). The new mode requires its own tree and explicit runtime activation.
 
 For acceleration alone substitute `turbo` for `both` throughout the commands. The script fetches the [pinned commit](llama.cpp), checks its identity, applies only the requested patches and refuses an existing destination. Set `LLAMA_UPSTREAM` to a Git mirror if necessary.
 

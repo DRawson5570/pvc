@@ -1,11 +1,6 @@
 # Environment switches and PVC request fields
 
-This file lists every environment variable that the patch series reads, plus the
-PVC fields the server accepts in a request body and the `/pvc/*` HTTP endpoints.
-
-Scope: the series is 23 commits on top of upstream llama.cpp. All 47 variables
-below are new in the series. None of them is read by the upstream base tree.
-The series reads every one of them with plain `getenv`.
+This reference covers the [main patch series](../patches/series). Check the [engine map](ENGINES.md) before choosing switches. DeepSeek has a separate [launcher](../turbo/deepseek/serve-m40.sh) and [pipeline controls](../turbo/deepseek/PIPELINE.md#memory-budget). Additional settings in hardware-specific builds apply only to those builds.
 
 File references name the file in the patched tree. Search it for the variable name
 to find the line.

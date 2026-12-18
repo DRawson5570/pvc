@@ -19,6 +19,20 @@ export GGML_CUDA_GRAPHS_BELOW_AMPERE=1
 export R11_SPARSE=1 R11_PIN=1 R12_VIEW=1 R22_MASK=15
 export R28=1 R28_THRESHOLD=12 R28_RESERVE_MB=1800 R28_NO_CAPS=1 R34=1 R37=1
 export RSI_SHAPECACHE=1 RSI_HCPRE_ANYDEV=1
+# Pipeline builds keep the same command line as the combined build.
+# Opt in explicitly. Preserve logical device order, especially DSpark on CUDA2.
+case "${WREN_PREFILL_PIPE:-0}" in
+    0) ;;
+    1)
+        [[ $# == 4 ]] || { echo "Pipeline mode requires a PVC store." >&2; exit 2; }
+        export WREN_PREFILL_PIPE=1
+        export WREN_PREFILL_PIPE_SLOTS="${WREN_PREFILL_PIPE_SLOTS:-4}"
+        export WREN_PREFILL_PIPE_SAFETY_MIB="${WREN_PREFILL_PIPE_SAFETY_MIB:-512}"
+        export WREN_F32_RESERVE_MIB="${WREN_F32_RESERVE_MIB:-1792}"
+        export WREN_MOE_CEILINGS_MIB="${WREN_MOE_CEILINGS_MIB:-12032,14336,8832,14976}"
+        ;;
+    *) echo 'Use WREN_PREFILL_PIPE=0 or 1.' >&2; exit 2 ;;
+esac
 if [[ $# == 4 ]]; then
     [[ -d "$4" && ! -L "$4" && -O "$4" && $(stat -c %a -- "$4") == 700 ]] || {
         echo 'Use a private directory owned by this user with mode 0700.' >&2; exit 2;

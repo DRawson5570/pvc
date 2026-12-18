@@ -1,0 +1,3903 @@
+diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
+index 4f63999..c00bdef 100644
+--- a/ggml/include/ggml-backend.h
++++ b/ggml/include/ggml-backend.h
+@@ -397,6 +397,41 @@ extern "C" {
+     // Set a callback to be called when the compute buffers of a graph are being reallocated
+     GGML_API void                 ggml_backend_sched_set_realloc_callback(ggml_backend_sched_t sched, ggml_backend_sched_realloc_callback callback, void * user_data);
+
++    // Wren Option B: staged split execution for pipelined prefill.
++    // Query the split layout of the last allocated graph.
++    GGML_API int                  ggml_backend_sched_get_split_backend_id(ggml_backend_sched_t sched, int split_id);
++    GGML_API struct ggml_cgraph * ggml_backend_sched_get_split_graph(ggml_backend_sched_t sched, int split_id);
++
++    // When enabled, cross-backend non-host copies are staged through host memory
++    // instead of using peer DMA.  Only the staged pipeline uses this.
++    GGML_API void                 ggml_backend_sched_set_no_peer_copy(ggml_backend_sched_t sched, bool value);
++
++    // Wren Option B: enable per-backend events and asynchronous host staging
++    // for single-copy schedulers.  Wait/order operations on the device streams
++    // instead of blocking the host with full backend synchronizations.
++    GGML_API void                 ggml_backend_sched_enable_staged_async(ggml_backend_sched_t sched, bool value);
++
++    typedef void (*ggml_backend_sched_backend_locks_callback)(const int * backend_ids, int n_backends, bool lock, void * user_data);
++    typedef bool (*ggml_backend_sched_cancel_callback)(void * user_data);
++
++    // Execute splits [split_begin, split_end) of the already allocated graph.
++    // prev_backend_id is preserved by the caller across stage calls.  Backends
++    // whose completion was already waited for in an earlier stage are listed in
++    // trusted_backend_mask; produced_backend_mask is updated with each backend
++    // that executes in this call.
++    GGML_API enum ggml_status ggml_backend_sched_compute_splits_range(
++            ggml_backend_sched_t sched,
++            int split_begin,
++            int split_end,
++            int * prev_backend_id,
++            uint32_t trusted_backend_mask,
++            uint32_t * produced_backend_mask,
++            bool no_peer_copy,
++            ggml_backend_sched_backend_locks_callback lock_callback,
++            void * lock_user_data,
++            ggml_backend_sched_cancel_callback cancel_callback,
++            void * cancel_user_data);
++
+     //
+     // Meta backend
+     //
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index c4f8a60..b9b7471 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -1250,6 +1250,27 @@ struct ggml_backend_sched {
+
+     bool op_offload;
+
++    // Wren Option B: stage cross-device handoffs through host memory, no peer DMA
++    bool no_peer_copy = false;
++
++    // Wren Option B: single-copy staged async mode (per-backend events instead of
++    // host synchronizations, async host input copies, pinned host staging ring).
++    bool staged_async = false;
++    bool event_recorded[GGML_SCHED_MAX_BACKENDS][GGML_SCHED_MAX_COPIES];
++    struct ggml_backend_sched_staging {
++        ggml_backend_buffer_t buffer;
++        size_t capacity;
++        ggml_backend_dev_t d2h_dev;
++        ggml_backend_dev_t h2d_dev;
++        ggml_backend_event_t d2h_done;
++        ggml_backend_event_t h2d_done;
++        bool d2h_recorded;
++        bool h2d_recorded;
++    };
++    #define WREN_SCHED_STAGING_RING 64
++    ggml_backend_sched_staging staging[WREN_SCHED_STAGING_RING];
++    int staging_next;
++
+     int debug;
+
+     // graph size of the current and the previous scheduling, used by the realloc callback and for debugging
+@@ -2157,15 +2178,102 @@ static bool ggml_backend_sched_is_host_weight(const struct ggml_tensor * t) {
+         ggml_backend_buffer_is_host(t->buffer);
+ }
+
++// Wren Option B: pinned host staging ring helpers for staged async mode.
++static void wren_sched_staging_sync_entry(ggml_backend_sched_t sched, int idx) {
++    auto & e = sched->staging[idx];
++    if (e.d2h_done != NULL && e.d2h_recorded) {
++        ggml_backend_event_synchronize(e.d2h_done);
++        e.d2h_recorded = false;
++    }
++    if (e.h2d_done != NULL && e.h2d_recorded) {
++        ggml_backend_event_synchronize(e.h2d_done);
++        e.h2d_recorded = false;
++    }
++}
++
++static void * wren_sched_staging_acquire(ggml_backend_sched_t sched, ggml_backend_t input_backend,
++                                         ggml_backend_t split_backend, size_t nbytes, int * out_idx) {
++    const int idx = sched->staging_next++ % WREN_SCHED_STAGING_RING;
++    wren_sched_staging_sync_entry(sched, idx);
++    auto & e = sched->staging[idx];
++    ggml_backend_dev_t sp_dev = ggml_backend_get_device(split_backend);
++    if (input_backend != NULL) {
++        ggml_backend_dev_t in_dev = ggml_backend_get_device(input_backend);
++        if (e.d2h_done == NULL || e.d2h_dev != in_dev) {
++            if (e.d2h_done != NULL) ggml_backend_event_free(e.d2h_done);
++            e.d2h_done = ggml_backend_event_new(in_dev);
++            e.d2h_dev = in_dev;
++            e.d2h_recorded = false;
++        }
++        if (e.d2h_done == NULL) {
++            return NULL;
++        }
++    }
++    if (e.h2d_done == NULL || e.h2d_dev != sp_dev) {
++        if (e.h2d_done != NULL) ggml_backend_event_free(e.h2d_done);
++        e.h2d_done = ggml_backend_event_new(sp_dev);
++        e.h2d_dev = sp_dev;
++        e.h2d_recorded = false;
++    }
++    if (e.h2d_done == NULL) {
++        return NULL;
++    }
++    if (e.buffer == NULL || e.capacity < nbytes) {
++        ggml_backend_buffer_type_t buft = ggml_backend_dev_host_buffer_type(ggml_backend_get_device(split_backend));
++        if (buft == NULL) {
++            return NULL;
++        }
++        size_t cap = ((nbytes + (1u << 20) - 1) / (1u << 20)) * (1u << 20);
++        if (cap < (1u << 20)) {
++            cap = 1u << 20;
++        }
++        if (e.buffer != NULL) {
++            ggml_backend_buffer_free(e.buffer);
++            e.buffer = NULL;
++        }
++        e.buffer = ggml_backend_buft_alloc_buffer(buft, cap);
++        if (e.buffer == NULL) {
++            e.capacity = 0;
++            return NULL;
++        }
++        e.capacity = cap;
++    }
++    if (out_idx) *out_idx = idx;
++    return ggml_backend_buffer_get_base(e.buffer);
++}
++
++static bool wren_sched_staged_host_copy(ggml_backend_sched_t sched, ggml_backend_t split_backend,
++                                        struct ggml_tensor * input_cpy, const void * src_data, size_t nbytes) {
++    static const size_t pin_threshold = 2u << 20;
++    if (nbytes > pin_threshold) {
++        int idx = -1;
++        void * stage = wren_sched_staging_acquire(sched, NULL, split_backend, nbytes, &idx);
++        if (stage != NULL) {
++            memcpy(stage, src_data, nbytes);
++            auto & e = sched->staging[idx];
++            ggml_backend_tensor_set_async(split_backend, input_cpy, stage, 0, nbytes);
++            ggml_backend_event_record(e.h2d_done, split_backend);
++            e.h2d_recorded = true;
++            return true;
++        }
++    }
++    ggml_backend_tensor_set_async(split_backend, input_cpy, src_data, 0, nbytes);
++    return true;
++}
++
+ // returns true if the copy is reading asynchronously from host memory, to safely write to the memory a synchronization on the split backend is then needed
+-static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, struct ggml_tensor * input) {
++static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, struct ggml_tensor * input,
++                                          bool no_peer = false, uint32_t produced_mask = 0, uint32_t trusted_mask = 0) {
++    static const bool wren_copylog = getenv("WRENPIPE_COPYLOG") != nullptr;
++    const int64_t wren_ct0 = wren_copylog ? ggml_time_us() : 0;
+     const int split_backend_id = split->backend_id;
+     ggml_backend_t split_backend = sched->backends[split_backend_id];
+     ggml_backend_t input_backend = ggml_backend_sched_get_tensor_backend(sched, input);
+     struct ggml_tensor * input_cpy = tensor_copy(input, split_backend_id, sched->cur_copy);
+
+     // read before the previous split, wait for the copy only
+-    if (split == &sched->splits[sched->prefetch_split]) {
++    if (sched->n_prefetched > 0 && sched->prefetch_split >= 0 &&
++            sched->prefetch_split < sched->n_splits && split == &sched->splits[sched->prefetch_split]) {
+         for (int i = 0; i < sched->n_prefetched; i++) {
+             if (sched->prefetched[i] == input) {
+                 ggml_backend_event_synchronize(sched->prefetch_events[sched->prefetch_backend_id]);
+@@ -2183,10 +2291,40 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+         return true;
+     }
+
++    ggml_backend_buffer_t src_buf = input->view_src ? input->view_src->buffer : input->buffer;
++    ggml_backend_buffer_t dst_buf = input_cpy->view_src ? input_cpy->view_src->buffer : input_cpy->buffer;
++    const size_t nbytes = ggml_nbytes(input);
++    if (wren_copylog) {
++        const int in_id = ggml_backend_sched_backend_id(sched, input_backend);
++        fprintf(stderr, "WRENCOPY start splitb=%s inb=%s nodes=%d nbytes=%zu flags=%d src_host=%d dst_host=%d\n",
++                ggml_backend_name(split_backend), ggml_backend_name(input_backend), split->graph.n_nodes, nbytes,
++                (int) input->flags, src_buf ? (int) ggml_backend_buffer_is_host(src_buf) : -1,
++                dst_buf ? (int) ggml_backend_buffer_is_host(dst_buf) : -1);
++        (void) in_id;
++    }
++    struct WrenCopyLogEnd {
++        bool enabled; int64_t t0; const char * split_name; const char * input_name; size_t nbytes;
++        ~WrenCopyLogEnd() {
++            if (enabled) {
++                int64_t dt = ggml_time_us() - t0;
++                if (dt > 100) fprintf(stderr, "WRENCOPY slow us=%lld splitb=%s input=%s nbytes=%zu\n",
++                        (long long) dt, split_name, input_name, nbytes);
++            }
++        }
++    } wren_cle{wren_copylog, wren_ct0, ggml_backend_name(split_backend), input->name, nbytes};
+     if (input->flags & GGML_TENSOR_FLAG_INPUT) {
++        if (sched->staged_async && nbytes > 0 && src_buf != NULL && ggml_backend_buffer_is_host(src_buf) &&
++                split_backend->iface.set_tensor_async != NULL) {
++            // The pipeline slot keeps its inputs stable until the slot's stage
++            // completion events are synchronized before slot reuse.
++            wren_sched_staged_host_copy(sched, split_backend, input_cpy, input->data, nbytes);
++            return false;
++        }
+         // inputs from the user must be copied immediately to prevent the user overwriting the data before the copy is done
+         if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+-            ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
++            if (sched->n_copies > 1 || sched->event_recorded[split_backend_id][sched->cur_copy]) {
++                ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
++            }
+         } else {
+             ggml_backend_synchronize(split_backend);
+         }
+@@ -2196,7 +2334,9 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+
+     // wait for the split backend to finish using the input before overwriting it
+     if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+-        ggml_backend_event_wait(split_backend, sched->events[split_backend_id][sched->cur_copy]);
++        if (sched->n_copies > 1 || sched->event_recorded[split_backend_id][sched->cur_copy]) {
++            ggml_backend_event_wait(split_backend, sched->events[split_backend_id][sched->cur_copy]);
++        }
+     } else {
+         ggml_backend_synchronize(split_backend);
+     }
+@@ -2206,12 +2346,62 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+         return false;
+     }
+
++    const int src_backend_id = ggml_backend_sched_backend_id(sched, input_backend);
++    if (no_peer && input_backend != split_backend && src_buf != NULL && dst_buf != NULL &&
++            !ggml_backend_buffer_is_host(src_buf) && !ggml_backend_buffer_is_host(dst_buf)) {
++        // Wren Option B: no direct device-to-device/peer transfer.
++        if (nbytes == 0) {
++            return false;
++        }
++        if (sched->staged_async && nbytes > 0) {
++            int stage_idx = -1;
++            void * stage = wren_sched_staging_acquire(sched, input_backend, split_backend, nbytes, &stage_idx);
++            if (stage != NULL) {
++                auto & e = sched->staging[stage_idx];
++                // D2H on the producer stream is ordered after producer compute
++                // queued earlier in this stage; the completion event orders the
++                // H2D on the consumer stream without blocking the host.
++                ggml_backend_tensor_get_async(input_backend, input, stage, 0, nbytes);
++                ggml_backend_event_record(e.d2h_done, input_backend);
++                e.d2h_recorded = true;
++                ggml_backend_event_wait(split_backend, e.d2h_done);
++                ggml_backend_tensor_set_async(split_backend, input_cpy, stage, 0, nbytes);
++                ggml_backend_event_record(e.h2d_done, split_backend);
++                e.h2d_recorded = true;
++                return false;
++            }
++        }
++        // Wait for the producer if it ran in this stage (or was not covered by
++        // the previous stage's completion events), then stage through host memory.
++        const bool produced_here = src_backend_id >= 0 && src_backend_id < 32 && (produced_mask & (1u << src_backend_id));
++        const bool trusted_prev  = src_backend_id >= 0 && src_backend_id < 32 && (trusted_mask  & (1u << src_backend_id));
++        if (produced_here || !trusted_prev) {
++            ggml_backend_synchronize(input_backend);
++        }
++        thread_local std::vector<uint8_t> handoff;
++        handoff.resize(nbytes);
++        if (nbytes > 0) {
++            ggml_backend_tensor_get(input, handoff.data(), 0, nbytes);
++            ggml_backend_tensor_set(input_cpy, handoff.data(), 0, nbytes);
++        }
++        return false;
++    }
++
+     // try async copy, but if not possible, we can still use a sync copy without synchronizing the dst backend, since we handle the synchronization here with multiple copies and events
+     // TODO: add public function to facilitate this, since applications do not have direct access to the backend interface
+     if (!split_backend->iface.cpy_tensor_async || !split_backend->iface.cpy_tensor_async(input_backend, split_backend, input, input_cpy)) {
++        if (sched->staged_async && nbytes > 0 && src_buf != NULL && ggml_backend_buffer_is_host(src_buf) &&
++                split_backend->iface.set_tensor_async != NULL) {
++            // Enqueue the host input copy on the split backend stream; stream
++            // order protects reuse of the single input copy buffer.
++            wren_sched_staged_host_copy(sched, split_backend, input_cpy, input->data, nbytes);
++            return false;
++        }
+         ggml_backend_synchronize(input_backend);
+         if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+-            ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
++            if (sched->n_copies > 1 || sched->event_recorded[split_backend_id][sched->cur_copy]) {
++                ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
++            }
+         } else {
+             ggml_backend_synchronize(split_backend);
+         }
+@@ -2460,7 +2650,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         // this split, the allocator may have reused buffer regions across splits
+         if (split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id) {
+             if (sched->events[prev_backend_id][sched->cur_copy] != NULL) {
+-                ggml_backend_event_synchronize(sched->events[prev_backend_id][sched->cur_copy]);
++                if (sched->n_copies > 1 || sched->event_recorded[prev_backend_id][sched->cur_copy]) {
++                    ggml_backend_event_synchronize(sched->events[prev_backend_id][sched->cur_copy]);
++                }
+             } else {
+                 ggml_backend_synchronize(sched->backends[prev_backend_id]);
+             }
+@@ -2549,6 +2741,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         // record the event of this split
+         if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+             ggml_backend_event_record(sched->events[split_backend_id][sched->cur_copy], split_backend);
++            sched->event_recorded[split_backend_id][sched->cur_copy] = true;
+         }
+
+         if (rsi_splog) {
+@@ -2580,6 +2773,199 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+     return GGML_STATUS_SUCCESS;
+ }
+
++
++struct WrenBackendLockGuard {
++    ggml_backend_sched_backend_locks_callback lock_callback;
++    void * lock_user_data;
++    int ids[2];
++    int n_ids = 0;
++
++    WrenBackendLockGuard(ggml_backend_sched_backend_locks_callback cb, void * ud, int id0, int id1 = -1) :
++        lock_callback(cb), lock_user_data(ud) {
++        if (id0 >= 0) ids[n_ids++] = id0;
++        if (id1 >= 0 && id1 != id0) ids[n_ids++] = id1;
++        if (n_ids == 2 && ids[0] > ids[1]) std::swap(ids[0], ids[1]);
++        if (lock_callback && n_ids > 0) lock_callback(ids, n_ids, true, lock_user_data);
++    }
++    ~WrenBackendLockGuard() {
++        if (lock_callback && n_ids > 0) lock_callback(ids, n_ids, false, lock_user_data);
++    }
++};
++
++static int wren_input_backend_id(ggml_backend_sched_t sched, struct ggml_tensor * input) {
++    ggml_backend_t input_backend = ggml_backend_sched_get_tensor_backend(sched, input);
++    return ggml_backend_sched_backend_id(sched, input_backend);
++}
++
++// Host-buffer copies do not invoke the CPU backend handle, so do not hold the
++// CPU mutex while waiting on GPU synchronizations or MoE uploads.
++static int wren_copy_gpu_backend_id(ggml_backend_sched_t sched, int id) {
++    if (id < 0 || id >= sched->n_backends) return -1;
++    if (ggml_backend_dev_type(ggml_backend_get_device(sched->backends[id])) == GGML_BACKEND_DEVICE_TYPE_CPU) {
++        return -1;
++    }
++    return id;
++}
++
++static bool wren_cpu_moe_branch_zero(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split) {
++    const int bid = split->backend_id;
++    if (bid < 0 || bid >= sched->n_backends) return false;
++    if (ggml_backend_dev_type(ggml_backend_get_device(sched->backends[bid])) != GGML_BACKEND_DEVICE_TYPE_CPU) return false;
++    struct ggml_cgraph * graph = &split->graph;
++    const struct ggml_tensor * cpu_map = nullptr;
++    bool has_mmid = false;
++    for (int i = 0; i < graph->n_nodes; ++i) {
++        const struct ggml_tensor * t = graph->nodes[i];
++        if (t->op == GGML_OP_MUL_MAT_ID) has_mmid = true;
++        if (t->op == GGML_OP_GET_ROWS && t->src[0] != nullptr &&
++            strncmp(t->src[0]->name, "moe_cache.cpu_map-", 18) == 0) {
++            cpu_map = t->src[0];
++        }
++    }
++    if (!has_mmid || cpu_map == nullptr || cpu_map->data == nullptr || cpu_map->type != GGML_TYPE_I32) return false;
++    const int64_t n = ggml_nelements(cpu_map);
++    if (n <= 0 || n > 4096) return false;
++    const int32_t * map = (const int32_t *) cpu_map->data;
++    for (int64_t i = 0; i < n; ++i) {
++        if (map[i] != -1) return false;
++    }
++    // All miss slots are -1: the graph computes only zeros. Zero the tensors
++    // consumed outside this split and skip waking the CPU backend entirely.
++    for (int i = 0; i < graph->n_nodes; ++i) {
++        struct ggml_tensor * t = graph->nodes[i];
++        if (t->op == GGML_OP_NONE || ggml_is_empty(t)) continue;
++        bool used_later = false;
++        for (int j = i + 1; j < graph->n_nodes && !used_later; ++j) {
++            const struct ggml_tensor * u = graph->nodes[j];
++            for (int k = 0; k < GGML_MAX_SRC; ++k) {
++                const struct ggml_tensor * src = u->src[k];
++                if (src == nullptr) continue;
++                if (src == t || src->view_src == t || (t->view_src != nullptr && src->view_src == t->view_src)) {
++                    used_later = true;
++                    break;
++                }
++            }
++        }
++        if (!used_later && t->data != nullptr) {
++            if (!ggml_is_contiguous(t)) return false;
++            memset(t->data, 0, ggml_nbytes(t));
++        }
++    }
++    return true;
++}
++
++static enum ggml_status ggml_backend_sched_compute_splits_range_impl(
++        ggml_backend_sched_t sched,
++        int split_begin,
++        int split_end,
++        int * prev_backend_id,
++        uint32_t trusted_backend_mask,
++        uint32_t * produced_backend_mask,
++        bool no_peer_copy,
++        ggml_backend_sched_backend_locks_callback lock_callback,
++        void * lock_user_data,
++        ggml_backend_sched_cancel_callback cancel_callback,
++        void * cancel_user_data) {
++    GGML_ASSERT(sched);
++    GGML_ASSERT(prev_backend_id);
++    GGML_ASSERT(split_begin >= 0 && split_end >= split_begin && split_end <= sched->n_splits);
++    if (sched->callback_eval != NULL) {
++        return GGML_STATUS_FAILED;
++    }
++    if (sched->n_copies != 1) {
++        // The staged path is only used with parallel=false schedulers.
++        return GGML_STATUS_FAILED;
++    }
++    struct ggml_backend_sched_split * splits = sched->splits;
++    R34Schedule r34;
++    const bool use_no_peer = no_peer_copy || sched->no_peer_copy;
++    static const bool wren_splitlog = getenv("WRENPIPE_SPLITLOG") != nullptr;
++
++    for (int split_id = split_begin; split_id < split_end; split_id++) {
++        if (cancel_callback && cancel_callback(cancel_user_data)) {
++            return GGML_STATUS_ABORTED;
++        }
++        struct ggml_backend_sched_split * split = &splits[split_id];
++        if (wren_cpu_moe_branch_zero(sched, split)) {
++            continue;
++        }
++        const int split_backend_id = split->backend_id;
++        ggml_backend_t split_backend = sched->backends[split_backend_id];
++        const int64_t sl_t0 = wren_splitlog ? ggml_time_us() : 0;
++        int64_t sl_prev_us = 0, sl_incopy_us = 0, sl_pref_us = 0, sl_wcopy_us = 0;
++
++        if (!strncmp(ggml_backend_name(split_backend), "CUDA", 4)) r28_finish();
++        if (split->n_inputs == 0 && *prev_backend_id >= 0 && *prev_backend_id != split_backend_id) {
++            WrenBackendLockGuard prev_lock(lock_callback, lock_user_data, *prev_backend_id);
++            if (sched->events[*prev_backend_id][sched->cur_copy] != NULL) {
++                if (sched->n_copies > 1 || sched->event_recorded[*prev_backend_id][sched->cur_copy]) {
++                    ggml_backend_event_synchronize(sched->events[*prev_backend_id][sched->cur_copy]);
++                }
++            } else {
++                ggml_backend_synchronize(sched->backends[*prev_backend_id]);
++            }
++        }
++        if (wren_splitlog) sl_prev_us = ggml_time_us() - sl_t0;
++
++        uint32_t prod_mask = produced_backend_mask ? *produced_backend_mask : 0;
++        bool host_read_pending = false;
++        const int64_t sl_inc0 = wren_splitlog ? ggml_time_us() : 0;
++        for (int input_id = 0; input_id < split->n_inputs; input_id++) {
++            struct ggml_tensor * input = split->inputs[input_id];
++            if (!ggml_backend_sched_is_host_weight(input) && sched->hv_tensor_requires_copy[hash_id(input)]) {
++                // Stream-ordered copy operations are thread safe without the
++                // coarse backend lock; graph compute keeps the compute lock.
++                host_read_pending |= ggml_backend_sched_copy_input(sched, split, input, use_no_peer, prod_mask, trusted_backend_mask);
++            }
++        }
++        if (host_read_pending) {
++            WrenBackendLockGuard sync_lock(lock_callback, lock_user_data, split_backend_id);
++            ggml_backend_synchronize(split_backend);
++        }
++        if (wren_splitlog) { const int64_t now = ggml_time_us(); sl_incopy_us = now - sl_inc0; sl_pref_us = -now; }
++        ggml_backend_sched_prefetch_inputs(sched, split_id);
++        if (wren_splitlog) { const int64_t now = ggml_time_us(); sl_pref_us += now; sl_wcopy_us = -now; }
++        for (int input_id = 0; input_id < split->n_inputs; input_id++) {
++            struct ggml_tensor * input = split->inputs[input_id];
++            if (ggml_backend_sched_is_host_weight(input) && sched->hv_tensor_requires_copy[hash_id(input)]) {
++                ggml_backend_sched_copy_input(sched, split, input, use_no_peer, prod_mask, trusted_backend_mask);
++            }
++        }
++
++        const int64_t sl_t1 = wren_splitlog ? ggml_time_us() : 0;
++        if (wren_splitlog) sl_wcopy_us += sl_t1;
++        enum ggml_status ec = GGML_STATUS_SUCCESS;
++        {
++            WrenBackendLockGuard compute_lock(lock_callback, lock_user_data, split_backend_id);
++            bool custom34 = r28_take();
++            if (custom34) {
++                r34.plan(sched, split_id, split_backend);
++            }
++            ec = custom34 ? GGML_STATUS_SUCCESS : r34.run(split_backend, &split->graph, split_id);
++            if (ec == GGML_STATUS_SUCCESS && sched->events[split_backend_id][sched->cur_copy] != NULL) {
++                ggml_backend_event_record(sched->events[split_backend_id][sched->cur_copy], split_backend);
++                sched->event_recorded[split_backend_id][sched->cur_copy] = true;
++            }
++        }
++        if (wren_splitlog) {
++            const int64_t sl_t2 = ggml_time_us();
++            fprintf(stderr, "WRENSPLIT backend=%s split=%d nodes=%d inputs=%d copy_us=%lld comp_us=%lld end_us=%lld prev_us=%lld incopy_us=%lld pref_us=%lld wcopy_us=%lld\n",
++                    ggml_backend_name(split_backend), split_id, split->graph.n_nodes, split->n_inputs,
++                    (long long) (sl_t1 - sl_t0), (long long) (sl_t2 - sl_t1), (long long) (sl_t2 - sl_t0),
++                    (long long) sl_prev_us, (long long) sl_incopy_us, (long long) sl_pref_us, (long long) sl_wcopy_us);
++        }
++        if (ec != GGML_STATUS_SUCCESS) {
++            return ec;
++        }
++        if (produced_backend_mask && split_backend_id >= 0 && split_backend_id < 32) {
++            *produced_backend_mask |= (1u << split_backend_id);
++        }
++        *prev_backend_id = split_backend_id;
++    }
++    r28_finish();
++    return GGML_STATUS_SUCCESS;
++}
++
+ ggml_backend_sched_t ggml_backend_sched_new(
+         ggml_backend_t * backends,
+         ggml_backend_buffer_type_t * bufts,
+@@ -2667,6 +3053,13 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
+         }
+         ggml_backend_event_free(sched->prefetch_events[b]);
+     }
++    for (int i = 0; i < WREN_SCHED_STAGING_RING; i++) {
++        auto & e = sched->staging[i];
++        wren_sched_staging_sync_entry(sched, i);
++        if (e.d2h_done != NULL) ggml_backend_event_free(e.d2h_done);
++        if (e.h2d_done != NULL) ggml_backend_event_free(e.h2d_done);
++        if (e.buffer != NULL) ggml_backend_buffer_free(e.buffer);
++    }
+     ggml_gallocr_free(sched->galloc);
+     ggml_free(sched->ctx);
+     ggml_hash_set_free(&sched->hash_set);
+@@ -2696,6 +3089,11 @@ void ggml_backend_sched_reset(ggml_backend_sched_t sched) {
+         memset(sched->hv_tensor_backend_ids,  -1, sched->hash_set.size * sizeof(sched->hv_tensor_backend_ids[0]));
+         memset(sched->hv_tensor_copies,        0, sched->hash_set.size * sched->n_backends * sched->n_copies * sizeof(struct ggml_tensor *));
+         memset(sched->hv_tensor_requires_copy, 0, sched->hash_set.size * sizeof(sched->hv_tensor_requires_copy[0]));
++        sched->n_prefetched = 0;
++        sched->prefetch_split = -1;
++        if (sched->staged_async) {
++            memset(sched->event_recorded, 0, sizeof(sched->event_recorded));
++        }
+         sched->is_reset = true;
+     }
+     sched->is_alloc = false;
+@@ -2813,6 +3211,54 @@ int ggml_backend_sched_get_n_copies(ggml_backend_sched_t sched) {
+     return sched->n_copies;
+ }
+
++int ggml_backend_sched_get_split_backend_id(ggml_backend_sched_t sched, int split_id) {
++    GGML_ASSERT(sched);
++    GGML_ASSERT(split_id >= 0 && split_id < sched->n_splits);
++    return sched->splits[split_id].backend_id;
++}
++
++struct ggml_cgraph * ggml_backend_sched_get_split_graph(ggml_backend_sched_t sched, int split_id) {
++    GGML_ASSERT(sched);
++    GGML_ASSERT(split_id >= 0 && split_id < sched->n_splits);
++    return &sched->splits[split_id].graph;
++}
++
++void ggml_backend_sched_set_no_peer_copy(ggml_backend_sched_t sched, bool value) {
++    GGML_ASSERT(sched);
++    sched->no_peer_copy = value;
++}
++
++void ggml_backend_sched_enable_staged_async(ggml_backend_sched_t sched, bool value) {
++    GGML_ASSERT(sched);
++    if (value && sched->n_copies == 1) {
++        for (int b = 0; b < sched->n_backends; b++) {
++            if (sched->events[b][0] == NULL) {
++                sched->events[b][0] = ggml_backend_event_new(ggml_backend_get_device(sched->backends[b]));
++            }
++        }
++        sched->staged_async = true;
++    } else if (!value) {
++        sched->staged_async = false;
++    }
++}
++
++enum ggml_status ggml_backend_sched_compute_splits_range(
++        ggml_backend_sched_t sched,
++        int split_begin,
++        int split_end,
++        int * prev_backend_id,
++        uint32_t trusted_backend_mask,
++        uint32_t * produced_backend_mask,
++        bool no_peer_copy,
++        ggml_backend_sched_backend_locks_callback lock_callback,
++        void * lock_user_data,
++        ggml_backend_sched_cancel_callback cancel_callback,
++        void * cancel_user_data) {
++    return ggml_backend_sched_compute_splits_range_impl(sched, split_begin, split_end, prev_backend_id,
++            trusted_backend_mask, produced_backend_mask, no_peer_copy, lock_callback, lock_user_data,
++            cancel_callback, cancel_user_data);
++}
++
+ int ggml_backend_sched_get_n_backends(ggml_backend_sched_t sched) {
+     GGML_ASSERT(sched);
+     return sched->n_backends;
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index ab2fa5b..cd77014 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -2276,6 +2276,162 @@ static void ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml
+     }
+ }
+
++namespace {
++struct wren_f32_entry {
++    const void * key = nullptr;
++    uint32_t version = 0;
++    ggml_type src_type = GGML_TYPE_COUNT;
++    int64_t ne0 = 0;
++    int64_t ne1 = 0;
++    uint32_t slot = 0;
++    uint32_t score = 0;
++    uint64_t hits = 0;
++    uint64_t last = 0;
++};
++struct wren_f32_cache {
++    bool init = false;
++    size_t budget_bytes = 0;
++    size_t entry_bytes = 0;
++    uint32_t max_entries = 0;
++    uint32_t next_slot = 0;
++    uint64_t tick = 0;
++    uint64_t stat_req = 0, stat_hit = 0, stat_fill = 0, stat_miss = 0;
++    float * arena = nullptr;
++    std::vector<wren_f32_entry> entries;
++    std::unordered_map<const void *, std::vector<uint32_t>> versions;
++    std::unordered_map<const void *, uint32_t> freq;
++};
++static std::mutex g_wren_f32_mu[GGML_CUDA_MAX_DEVICES];
++static wren_f32_cache g_wren_f32[GGML_CUDA_MAX_DEVICES];
++
++static void wren_f32_invalidate(int dev, const void * base, size_t nb2, int64_t ne2, size_t offset, size_t size) {
++    if (dev < 0 || dev >= GGML_CUDA_MAX_DEVICES || base == nullptr || nb2 == 0 || size == 0) return;
++    std::lock_guard<std::mutex> lk(g_wren_f32_mu[dev]);
++    auto & vers = g_wren_f32[dev].versions[base];
++    if ((int64_t) vers.size() < ne2) vers.resize((size_t) ne2, 0);
++    const size_t s0 = offset / nb2;
++    const size_t s1 = (offset + size + nb2 - 1) / nb2;
++    for (size_t s = s0; s < s1 && s < vers.size(); ++s) vers[s]++;
++}
++
++static bool wren_f32_cublas(ggml_backend_cuda_context & ctx, const ggml_tensor * src0_sc,
++        const ggml_tensor * src1_sc, ggml_tensor * dst_sc, const void * bank_base, int64_t slot) {
++    const int dev = ctx.device;
++    if (dev < 0 || dev >= GGML_CUDA_MAX_DEVICES) return false;
++    const ggml_type st = src0_sc->type;
++    const int64_t n0 = src0_sc->ne[0];
++    const int64_t n1 = src0_sc->ne[1];
++    const size_t elem_bytes = (size_t) ggml_nelements(src0_sc) * sizeof(float);
++    const void * key = src0_sc->data;
++    static const bool log = getenv("WRENMMIDLOG") != nullptr;
++    std::lock_guard<std::mutex> lk(g_wren_f32_mu[dev]);
++    auto & cache = g_wren_f32[dev];
++    if (!cache.init) {
++        size_t free_b = 0, total_b = 0;
++        ggml_cuda_set_device(dev);
++        CUDA_CHECK(cudaMemGetInfo(&free_b, &total_b));
++        const char * env = getenv("WREN_F32_RESERVE_MIB");
++        const size_t reserve = (size_t) (env ? atoi(env) : 1400) << 20;
++        cache.entry_bytes = elem_bytes;
++        cache.budget_bytes = free_b > reserve ? free_b - reserve : 0;
++        cache.max_entries = (uint32_t) (cache.budget_bytes / elem_bytes);
++        if (cache.max_entries > 0) {
++            const char * capenv = getenv("WREN_F32_MAX_ENTRIES");
++            if (capenv) {
++                long capv = strtol(capenv, nullptr, 10);
++                if (capv >= 0 && (uint64_t) capv < cache.max_entries) cache.max_entries = (uint32_t) capv;
++            }
++            size_t alloc_bytes = (size_t) cache.max_entries * elem_bytes;
++            cudaError_t err = cudaMalloc(&cache.arena, alloc_bytes);
++            if (err == cudaErrorMemoryAllocation) {
++                (void) cudaGetLastError();
++                cache.max_entries /= 2;
++                alloc_bytes = (size_t) cache.max_entries * elem_bytes;
++                err = cache.max_entries ? cudaMalloc(&cache.arena, alloc_bytes) : cudaErrorMemoryAllocation;
++            }
++            if (err != cudaSuccess) {
++                (void) cudaGetLastError();
++                cache.arena = nullptr;
++                cache.max_entries = 0;
++            }
++        }
++        cache.entries.reserve(cache.max_entries);
++        cache.init = true;
++        if (log) fprintf(stderr, "WRENF32 init dev=%d free=%zuMiB budget=%zuMiB entry=%zu max=%u arena=%s\n",
++                dev, free_b >> 20, cache.budget_bytes >> 20, elem_bytes >> 20, cache.max_entries,
++                cache.arena ? "ok" : "none");
++    }
++    if (cache.arena == nullptr || elem_bytes != cache.entry_bytes) return false;
++    cache.stat_req++;
++    auto & vers = cache.versions[bank_base];
++    const uint32_t ver = (slot >= 0 && (size_t) slot < vers.size()) ? vers[(size_t) slot] : 0;
++    uint64_t tick = ++cache.tick;
++    uint32_t & f = cache.freq[key];
++    if (f < 1000000) f++;
++    wren_f32_entry * found = nullptr;
++    for (auto & e : cache.entries) {
++        if (e.key == key && e.src_type == st && e.ne0 == n0 && e.ne1 == n1 && e.version == ver) {
++            found = &e;
++            found->hits++;
++            found->score = f;
++            found->last = tick;
++            cache.stat_hit++;
++            break;
++        }
++    }
++    if (found == nullptr && f >= 2) {
++        wren_f32_entry * reuse = nullptr;
++        for (auto & e : cache.entries) {
++            if (e.key == key && e.src_type == st && e.ne0 == n0 && e.ne1 == n1) {
++                reuse = &e;
++                break;
++            }
++        }
++        if (reuse == nullptr && cache.next_slot < cache.max_entries) {
++            cache.entries.emplace_back();
++            reuse = &cache.entries.back();
++            reuse->slot = cache.next_slot++;
++        } else if (reuse == nullptr && !cache.entries.empty()) {
++            wren_f32_entry * victim = nullptr;
++            for (auto & e : cache.entries) {
++                if (victim == nullptr || e.score < victim->score || (e.score == victim->score && e.last < victim->last)) {
++                    victim = &e;
++                }
++            }
++            if (victim != nullptr && (victim->key == nullptr || f > victim->score)) reuse = victim;
++        }
++        if (reuse != nullptr) {
++            auto convert = ggml_get_to_fp32_cuda(st);
++            if (convert != nullptr) {
++                float * buf = cache.arena + (size_t) reuse->slot * (cache.entry_bytes / sizeof(float));
++                ggml_cuda_set_device(dev);
++                convert(src0_sc->data, buf, ggml_nelements(src0_sc), ctx.stream());
++                reuse->key = key;
++                reuse->version = ver;
++                reuse->src_type = st;
++                reuse->ne0 = n0;
++                reuse->ne1 = n1;
++                reuse->score = f;
++                reuse->hits = 0;
++                reuse->last = tick;
++                cache.stat_fill++;
++                found = reuse;
++            }
++        }
++    }
++    if (found == nullptr) { cache.stat_miss++; return false; }
++    ggml_tensor src0_f32 = *src0_sc;
++    src0_f32.type = GGML_TYPE_F32;
++    src0_f32.data = cache.arena + (size_t) found->slot * (cache.entry_bytes / sizeof(float));
++    src0_f32.nb[0] = sizeof(float);
++    src0_f32.nb[1] = (size_t) n0 * sizeof(float);
++    src0_f32.nb[2] = src0_f32.nb[1] * (size_t) n1;
++    src0_f32.nb[3] = src0_f32.nb[2];
++    ggml_cuda_mul_mat_cublas_impl<GGML_TYPE_F32>(ctx, &src0_f32, src1_sc, dst_sc);
++    return true;
++}
++} // namespace
++
+ // returns true if a scaled matmul applied its weight scale in-kernel (mmvq/mmq epilogue or cuBLASLt fp8 fold),
+ // so the caller can skip the separate ggml_cuda_op_mul_mat_scale pass
+ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+@@ -2394,6 +2550,23 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
+     return true;
+ }
+
++namespace {
++struct wren_mmid_cache_t {
++    bool valid = false;
++    const ggml_tensor * ids = nullptr;
++    int64_t n_tokens = 0;
++    int64_t n_used = 0;
++    int64_t ne11 = 0;
++    int64_t ne12 = 0;
++    int64_t ne02 = 0;
++    std::vector<int32_t> ids_vals;
++    std::vector<int32_t> to_sorted;
++    std::vector<int32_t> from_sorted;
++    std::vector<int32_t> per_expert;
++};
++thread_local wren_mmid_cache_t g_wren_mmid[GGML_CUDA_MAX_DEVICES];
++}
++
+ // returns true if a scaled matmul applied its weight scale in-kernel (mmvq/mmq epilogue fold)
+ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     const ggml_tensor * src0 = dst->src[0];
+@@ -2457,6 +2630,8 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+     // note: this path should not be reached when recording CUDA graphs, because it requires stream synchronization
+     GGML_ASSERT(ggml_cuda_mul_mat_id_needs_sync(dst, cc));
+     cudaStream_t stream = ctx.stream();
++    static const bool wren_mmidlog = getenv("WRENMMIDLOG") != nullptr;
++    const int64_t wren_t0 = wren_mmidlog ? ggml_time_us() : 0;
+
+     GGML_ASSERT(nb12 % nb11 == 0);
+     GGML_ASSERT(nb2  % nb1  == 0);
+@@ -2470,54 +2645,97 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+     const int64_t n_expert_used = ids->ne[0];
+     const int64_t ne_get_rows = ne12 * n_expert_used;
+
+-    std::vector<int32_t> ids_to_sorted_host;
+-    ids_to_sorted_host.reserve(2*ne_get_rows);
+-    std::vector<int32_t> ids_from_sorted_host(ne_get_rows);
+-
+-    ggml_cuda_pool_alloc<int32_t> ids_buf_dev(ctx.pool(), 2*ne_get_rows);
+-
+-    std::vector<int32_t> tokens_per_expert(ne02);
+-
+     ggml_cuda_pool_alloc<char> src1_sorted(ctx.pool(), ne12*n_expert_used*ne10*ts_src1_sorted);
+     ggml_cuda_pool_alloc<char>  dst_sorted(ctx.pool(), ne2 *n_expert_used* ne0*ts_dst_sorted);
+
+-    std::vector<char> ids_host(ggml_nbytes(ids));
+-    CUDA_CHECK(cudaMemcpyAsync(ids_host.data(), ids->data, ggml_nbytes(ids), cudaMemcpyDeviceToHost, stream));
+-    CUDA_CHECK(cudaStreamSynchronize(stream));
+-
+-    for (int64_t i02 = 0; i02 < ne02; ++i02) { // expert matrices
++    GGML_ASSERT(ctx.device >= 0 && ctx.device < GGML_CUDA_MAX_DEVICES);
++    auto & mc = g_wren_mmid[ctx.device];
++    const bool wren_ids_hit = mc.valid && mc.ids == ids &&
++        mc.n_tokens == ne12 && mc.n_used == n_expert_used &&
++        mc.ne12 == ne12 && mc.ne02 == ne02;
++    int64_t wren_t_idssort = 0;
++    bool wren_sort = false;
++    if (!wren_ids_hit) {
++        std::vector<char> ids_host(ggml_nbytes(ids));
++        CUDA_CHECK(cudaMemcpyAsync(ids_host.data(), ids->data, ggml_nbytes(ids), cudaMemcpyDeviceToHost, stream));
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++
++        mc.ids_vals.assign(ne_get_rows, 0);
++        mc.per_expert.assign(ne02, 0);
+         for (int64_t i12 = 0; i12 < ne12; ++i12) { // tokens
+             for (int64_t iex = 0; iex < n_expert_used; ++iex) {
+                 const int32_t expert_to_use = *(const int32_t *)(ids_host.data() + i12*ids->nb[1] + iex*ids->nb[0]);
+                 assert(expert_to_use >= 0 && expert_to_use < ne02);
+-                if (expert_to_use == i02) {
+-                    ids_from_sorted_host[i12*n_expert_used + iex] = ids_to_sorted_host.size();
+-                    ids_to_sorted_host.push_back(i12*ne11 + iex % ne11);
+-                    tokens_per_expert[i02]++;
+-                    // TODO: removing the break here was done to make duplicate IDs work but this caused a ~10% performance regression, better solution needed.
+-                    // break;
++                mc.ids_vals[i12*n_expert_used + iex] = expert_to_use;
++                mc.per_expert[expert_to_use]++;
++            }
++        }
++        mc.valid = true;
++        mc.ids = ids;
++        mc.n_tokens = ne12;
++        mc.n_used = n_expert_used;
++        mc.ne11 = ne11;
++        mc.ne12 = ne12;
++        mc.ne02 = ne02;
++        wren_sort = true;
++        if (wren_mmidlog) wren_t_idssort = ggml_time_us() - wren_t0;
++    } else if (mc.ne11 != ne11) {
++        wren_sort = true;
++        mc.ne11 = ne11;
++    }
++    if (wren_sort) {
++        mc.to_sorted.clear();
++        mc.to_sorted.reserve(2*ne_get_rows);
++        mc.from_sorted.assign(ne_get_rows, 0);
++        for (int64_t i02 = 0; i02 < ne02; ++i02) { // expert matrices
++            for (int64_t i12 = 0; i12 < ne12; ++i12) { // tokens
++                for (int64_t iex = 0; iex < n_expert_used; ++iex) {
++                    if (mc.ids_vals[i12*n_expert_used + iex] == i02) {
++                        mc.from_sorted[i12*n_expert_used + iex] = mc.to_sorted.size();
++                        mc.to_sorted.push_back(i12*ne11 + iex % ne11);
++                    }
+                 }
+             }
+         }
++        GGML_ASSERT(mc.to_sorted.size() == size_t(ne_get_rows));
++        mc.to_sorted.insert(mc.to_sorted.end(), mc.from_sorted.begin(), mc.from_sorted.end());
+     }
+-    GGML_ASSERT(ids_to_sorted_host.size() == size_t(ne_get_rows));
+-
+-    ids_to_sorted_host.insert(ids_to_sorted_host.end(), ids_from_sorted_host.begin(), ids_from_sorted_host.end());
+-
+-    CUDA_CHECK(cudaMemcpyAsync(ids_buf_dev.ptr, ids_to_sorted_host.data(), 2*ne_get_rows*sizeof(int32_t), cudaMemcpyHostToDevice, stream));
+-    CUDA_CHECK(cudaStreamSynchronize(stream));
++    const size_t wren_ids_need = (size_t) 2*ne_get_rows;
++    ggml_cuda_pool_alloc<int32_t> ids_buf_dev(ctx.pool(), wren_ids_need);
++    CUDA_CHECK(cudaMemcpyAsync(ids_buf_dev.ptr, mc.to_sorted.data(), wren_ids_need*sizeof(int32_t), cudaMemcpyHostToDevice, stream));
++    const int64_t wren_t1 = wren_mmidlog ? ggml_time_us() : 0;
+
+     const int32_t * ids_to_sorted   = ids_buf_dev.ptr + 0*ne_get_rows;
+     const int32_t * ids_from_sorted = ids_buf_dev.ptr + 1*ne_get_rows;
++    const std::vector<int32_t> & tokens_per_expert = mc.per_expert;
+
+     get_rows_cuda(src1->data, src1->type, ids_to_sorted, src1_sorted.ptr, type_src1_sorted,
+         ne10, nb11, nb12, nb13,
+         ne_get_rows, 1, 1, sizeof(int32_t), ne_get_rows*sizeof(int32_t), ne_get_rows*sizeof(int32_t),
+         ne10*ts_src1_sorted, ne_get_rows*ne10*ts_src1_sorted, ne_get_rows*ne10*ts_src1_sorted, stream);
+     CUDA_CHECK(cudaGetLastError());
++    const int64_t wren_t2 = wren_mmidlog ? ggml_time_us() : 0;
++
++    static const bool wren_skip_zero = getenv("WREN_NO_SKIP_ZERO") == nullptr;
++    static const bool wren_no_f32 = getenv("WREN_NO_F32_CACHE") != nullptr;
++    const int wren_nzero = strncmp(src0->name, "moe_cache.", 10) == 0 ? src0->op_params[2] : 0;
++    const int64_t wren_zero_start = wren_nzero > 0 ? ne02 - wren_nzero : ne02;
++    const bool wren_preq = src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
++        ggml_is_quantized(src0->type) && !ggml_needs_scale(src0->type) &&
++        ggml_backend_buffer_get_usage(src0->buffer) != GGML_BACKEND_BUFFER_USAGE_COMPUTE &&
++        ne10 % QK8_1 == 0;
++    const int64_t wren_q8_row_blocks = GGML_PAD(ne10, MATRIX_ROW_PADDING) / QK8_1;
++    const size_t  wren_q8_row_bytes  = (size_t) wren_q8_row_blocks * sizeof(block_q8_1);
++    ggml_cuda_pool_alloc<char> wren_q8_all;
++    if (wren_preq && ne_get_rows > 0) {
++        wren_q8_all.alloc(ctx.pool(), wren_q8_row_bytes * ne_get_rows);
++        quantize_row_q8_1_cuda(src1_sorted.ptr, GGML_TYPE_F32, wren_q8_all.ptr,
++            ne10, ne10, 0, 0, GGML_PAD(ne10, MATRIX_ROW_PADDING), ne_get_rows, 1, 1, stream);
++    }
+
+     char * src1_data_cur = (char *) src1_sorted.ptr;
+     char *  dst_data_cur = (char *)  dst_sorted.ptr;
++    size_t  wren_row_cur = 0;
+     for (int64_t i02 = 0; i02 < ne02; ++i02) {
+         if (tokens_per_expert[i02] == 0) {
+             continue;
+@@ -2560,17 +2778,64 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+         dst_slice.nb[3]  = dst_slice.ne[2] * dst_slice.nb[2];
+         dst_slice.data   = dst_data_cur;
+
+-        ggml_cuda_mul_mat(ctx, &src0_slice, &src1_slice, &dst_slice);
++        const int64_t wren_t = tokens_per_expert[i02];
++        if (wren_skip_zero && i02 >= wren_zero_start) {
++            CUDA_CHECK(cudaMemsetAsync(dst_slice.data, 0, dst_slice.nb[2], stream));
++        } else if (wren_preq && wren_t <= MMVQ_MAX_BATCH_SIZE && ggml_cuda_should_use_mmvq(src0->type, cc, wren_t)) {
++            ggml_cuda_mul_mat_vec_q_preq(ctx, &src0_slice, &src1_slice,
++                wren_q8_all.ptr + wren_row_cur * wren_q8_row_bytes, &dst_slice);
++        } else {
++            const bool wren_cache_try = !wren_no_f32 && wren_preq && i02 < wren_zero_start &&
++                !ggml_cuda_should_use_mmvq(src0->type, cc, wren_t) &&
++                ggml_backend_buffer_is_cuda(src0->buffer);
++            bool done = false;
++            if (wren_cache_try) {
++                done = wren_f32_cublas(ctx, &src0_slice, &src1_slice, &dst_slice, src0->data, i02);
++            }
++            if (!done) ggml_cuda_mul_mat(ctx, &src0_slice, &src1_slice, &dst_slice);
++        }
+         CUDA_CHECK(cudaGetLastError());
+
+         src1_data_cur += src1_slice.nb[2];
+         dst_data_cur  +=  dst_slice.nb[2];
++        wren_row_cur  += (size_t) wren_t;
+     }
++    const int64_t wren_t3 = wren_mmidlog ? ggml_time_us() : 0;
+
+     get_rows_cuda(dst_sorted.ptr, type_dst_sorted, ids_from_sorted, dst->data, dst->type,
+         ne0, ne0*ts_dst_sorted, ne_get_rows*ne0*ts_dst_sorted, ne_get_rows*ne0*ts_dst_sorted,
+         ne_get_rows, 1, 1, sizeof(int32_t), ne_get_rows*sizeof(int32_t), ne_get_rows*sizeof(int32_t),
+         nb1, nb2, nb3, stream);
++    if (wren_mmidlog) {
++        const int64_t t4 = ggml_time_us();
++        int64_t max_t = 0, n_le8 = 0, n_gt8 = 0, n_nz = 0, n_gt8z = 0, n_gt8c = 0, n_zu = 0;
++        for (int64_t i02 = 0; i02 < ne02; ++i02) {
++            const int64_t t = tokens_per_expert[i02];
++            if (t > max_t) max_t = t;
++            if (t > 0) {
++                n_nz++;
++                if (i02 >= wren_zero_start) { n_zu++; if (t > MMVQ_MAX_BATCH_SIZE) n_gt8z++; }
++                if (t <= MMVQ_MAX_BATCH_SIZE) n_le8++; else { n_gt8++; if (i02 < wren_zero_start) n_gt8c++; }
++            }
++        }
++        uint64_t f_req = 0, f_hit = 0, f_fill = 0, f_miss = 0, f_ent = 0, f_max = 0;
++        {
++            const int fdev = ctx.device;
++            if (fdev >= 0 && fdev < GGML_CUDA_MAX_DEVICES) {
++                std::lock_guard<std::mutex> flk(g_wren_f32_mu[fdev]);
++                auto & fc = g_wren_f32[fdev];
++                f_req = fc.stat_req; f_hit = fc.stat_hit; f_fill = fc.stat_fill; f_miss = fc.stat_miss;
++                f_ent = fc.entries.size(); f_max = fc.max_entries;
++            }
++        }
++        fprintf(stderr, "WRENMMID name=%s ntok=%lld nuse=%lld slots=%lld hit=%d preq=%d idssort_us=%lld getrows_us=%lld loop_us=%lld scatter_us=%lld total_us=%lld nz=%lld le8=%lld gt8=%lld maxt=%lld zused=%lld gt8z=%lld gt8c=%lld nzero=%d f32req=%llu f32hit=%llu f32fill=%llu f32miss=%llu f32ent=%llu f32max=%llu\n",
++            dst->name, (long long) ne12, (long long) n_expert_used, (long long) ne02, (int) wren_ids_hit, (int) wren_preq,
++            (long long) wren_t_idssort, (long long) (wren_t2-wren_t1), (long long) (wren_t3-wren_t2),
++            (long long) (t4-wren_t3), (long long) (t4-wren_t0), (long long) n_nz, (long long) n_le8, (long long) n_gt8, (long long) max_t,
++            (long long) n_zu, (long long) n_gt8z, (long long) n_gt8c, wren_nzero,
++            (unsigned long long) f_req, (unsigned long long) f_hit, (unsigned long long) f_fill, (unsigned long long) f_miss,
++            (unsigned long long) f_ent, (unsigned long long) f_max);
++    }
+     return false;
+ }
+
+@@ -3047,19 +3312,20 @@ static void r11_pin_worker(int cpu) {
+     pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+ }
+ struct R11StagePool {
+-    static constexpr int NT = 8;
++    static constexpr int NT = 4;
+     std::thread th[NT];
+     std::mutex m;
++    std::mutex run_mu; // single-flight per device pool
+     std::condition_variable cv, done_cv;
+     const char *src = nullptr;
+     char *dst = nullptr;
+     size_t size = 0;
+     int gen = 0, done = 0;
+     bool stop = false;
+-    R11StagePool() {
++    explicit R11StagePool(int base_cpu) {
+         for (int t = 0; t < NT; ++t) {
+-            th[t] = std::thread([this, t]() {
+-                r11_pin_worker(20 + t);
++            th[t] = std::thread([this, t, base_cpu]() {
++                r11_pin_worker(base_cpu + t);
+                 int my = 0;
+                 for (;;) {
+                     const char *s;
+@@ -3100,6 +3366,7 @@ struct R11StagePool {
+                 x.join();
+     }
+     void run(char *d, const char *s, size_t sz) {
++        std::lock_guard<std::mutex> run_lk(run_mu);
+         {
+             std::lock_guard<std::mutex> lk(m);
+             dst = d;
+@@ -3113,21 +3380,34 @@ struct R11StagePool {
+         done_cv.wait(lk, [&]() { return done == NT; });
+     }
+ };
+-static R11StagePool &r11_stage_pool() {
+-    static R11StagePool p;
+-    return p;
++static R11StagePool & r11_stage_pool(int dev) {
++    static R11StagePool * pools[GGML_CUDA_MAX_DEVICES] = {};
++    static std::mutex init_mu;
++    if (dev < 0 || dev >= GGML_CUDA_MAX_DEVICES) dev = 0;
++    R11StagePool * p = pools[dev];
++    if (p == nullptr) {
++        std::lock_guard<std::mutex> lk(init_mu);
++        p = pools[dev];
++        if (p == nullptr) {
++            p = new R11StagePool(20 + (dev % 4) * 4);
++            pools[dev] = p;
++        }
++    }
++    return *p;
+ }
+-static void r11_pin_copy(void *dst, const void *src, size_t size) {
++static void r11_pin_copy(void *dst, const void *src, size_t size, int dev) {
+     auto t0 = std::chrono::steady_clock::now();
+     if (size >= (1u << 20))
+-        r11_stage_pool().run((char *)dst, (const char *)src, size);
++        r11_stage_pool(dev).run((char *)dst, (const char *)src, size);
+     else
+         memcpy(dst, src, size);
+-    static long long ns = 0;
+-    static long long calls = 0;
+-    ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+-    if (++calls % 400 == 0)
+-        fprintf(stderr, "R11T %lld %lld\n", calls, ns / 1000);
++    static std::atomic<long long> ns{0};
++    static std::atomic<long long> calls{0};
++    ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(),
++                 std::memory_order_relaxed);
++    long long c = calls.fetch_add(1, std::memory_order_relaxed) + 1;
++    if (c % 400 == 0)
++        fprintf(stderr, "R11T %lld %lld\n", c, ns.load(std::memory_order_relaxed) / 1000);
+ }
+ extern "C" void *r11_backend_stream(ggml_backend_t backend) {
+     ggml_backend_cuda_context *cuda_ctx = (ggml_backend_cuda_context *)backend->context;
+@@ -3139,6 +3419,10 @@ extern "C" int r11_backend_device(ggml_backend_t backend) {
+ }
+ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
++    if (tensor->ne[2] > 1 && tensor->nb[2] > 0 && strncmp(tensor->name, "moe_cache.", 10) == 0) {
++        wren_f32_invalidate(cuda_ctx->device, tensor->data, tensor->nb[2], tensor->ne[2], offset, size);
++    }
+     ggml_backend_buffer_t buf = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+@@ -3157,9 +3441,9 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+             if (memcmp(p + i * row, zero, row))
+                 mask |= 1u << i;
+         int keep = __builtin_popcount(mask);
+-        static long long seen = 0, possible = 0, sent = 0;
+-        seen++;
+-        possible += size;
++        static std::atomic<long long> seen{0}, possible{0}, sent{0};
++        long long seen_v = seen.fetch_add(1, std::memory_order_relaxed) + 1;
++        possible.fetch_add((long long) size, std::memory_order_relaxed);
+         if (keep <= n / 2) {
+             CUDA_CHECK(cudaMemsetAsync(tensor->data, 0, size, cuda_ctx->stream()));
+             for (int i = 0; i < n;) {
+@@ -3174,11 +3458,12 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+                                            cudaMemcpyHostToDevice, cuda_ctx->stream()));
+                 i = j;
+             }
+-            sent += keep * row;
++            sent.fetch_add((long long) (keep * row), std::memory_order_relaxed);
+         } else
+-            sent += size;
+-        if (seen <= 2 || seen % 400 == 0)
+-            fprintf(stderr, "R11S %lld %lld %lld %s\n", seen, possible, sent, tensor->name);
++            sent.fetch_add((long long) size, std::memory_order_relaxed);
++        if (seen_v <= 2 || seen_v % 400 == 0)
++            fprintf(stderr, "R11S %lld %lld %lld %s\n", seen_v,
++                    possible.load(std::memory_order_relaxed), sent.load(std::memory_order_relaxed), tensor->name);
+         if (keep <= n / 2)
+             return;
+     }
+@@ -3187,9 +3472,12 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+             char *p = nullptr;
+             cudaEvent_t end = nullptr;
+         };
+-        static thread_local staging ring[GGML_CUDA_MAX_DEVICES][16];
+-        static thread_local unsigned cur[GGML_CUDA_MAX_DEVICES] = {};
++        static staging ring[GGML_CUDA_MAX_DEVICES][16];
++        static unsigned cur[GGML_CUDA_MAX_DEVICES] = {};
++        static std::mutex ring_mu[GGML_CUDA_MAX_DEVICES];
+         int dev = cuda_ctx->device;
++        GGML_ASSERT(dev >= 0 && dev < GGML_CUDA_MAX_DEVICES);
++        std::lock_guard<std::mutex> ring_lk(ring_mu[dev]);
+         ggml_cuda_set_device(dev);
+         auto &r = ring[dev][cur[dev]++ % 16];
+         if (!r.p) {
+@@ -3197,15 +3485,15 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+             CUDA_CHECK(cudaEventCreateWithFlags(&r.end, cudaEventDisableTiming));
+         } else
+             CUDA_CHECK(cudaEventSynchronize(r.end));
+-        r11_pin_copy(r.p, data, size);
++        r11_pin_copy(r.p, data, size, dev);
+         CUDA_CHECK(
+             cudaMemcpyAsync((char *)tensor->data + offset, r.p, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
+         CUDA_CHECK(cudaEventRecord(r.end, cuda_ctx->stream()));
+-        static long long seen = 0, bytes = 0;
+-        ++seen;
+-        bytes += size;
+-        if (seen <= 2 || seen % 400 == 0)
+-            fprintf(stderr, "R11P %lld %lld %s\n", seen, bytes, tensor->name);
++        static std::atomic<long long> seen{0}, bytes{0};
++        long long seen_v = seen.fetch_add(1, std::memory_order_relaxed) + 1;
++        long long bytes_v = bytes.fetch_add((long long) size, std::memory_order_relaxed) + (long long) size;
++        if (seen_v <= 2 || seen_v % 400 == 0)
++            fprintf(stderr, "R11P %lld %lld %s\n", seen_v, bytes_v, tensor->name);
+         return;
+     }
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
+@@ -3213,6 +3501,7 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+
+ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
+     ggml_backend_buffer_t buf = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+@@ -3223,6 +3512,7 @@ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggm
+ static void ggml_backend_cuda_set_tensor_2d_async(ggml_backend_t backend, struct ggml_tensor * tensor, const void * data,
+         size_t offset, size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
+     ggml_backend_buffer_t buf = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+@@ -3234,6 +3524,7 @@ static void ggml_backend_cuda_set_tensor_2d_async(ggml_backend_t backend, struct
+ static void ggml_backend_cuda_get_tensor_2d_async(ggml_backend_t backend, const struct ggml_tensor * tensor, void * data,
+         size_t offset, size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
+     ggml_backend_buffer_t buf = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+@@ -3311,6 +3602,7 @@ static bool ggml_backend_cuda_cpy_tensor_async(ggml_backend_t backend_src, ggml_
+
+ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
+
+     CUDA_CHECK(cudaStreamSynchronize(cuda_ctx->stream()));
+
+@@ -3765,6 +4057,18 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, const void * graph_key) {
+     ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
+
++    // Wren Option B: pipeline stages share GPU streams across host threads;
++    // disable CUDA graph capture/replay in that mode (no measurable cost on
++    // these GPUs) so concurrent stream operations cannot invalidate a capture.
++    static const bool pipe_graphs_off = [] {
++        const char * s = getenv("WREN_PREFILL_PIPE");
++        return s != nullptr && s[0] != '\0' && strcmp(s, "0") != 0;
++    }();
++    if (pipe_graphs_off) {
++        graph->disable_due_to_gpu_arch = true;
++        return false;
++    }
++
+     if (graph->instances.empty()) {
+         static const bool allow_old = [] {
+             const char *s = getenv("GGML_CUDA_GRAPHS_BELOW_AMPERE");
+@@ -3786,6 +4090,8 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
+
+     ggml_cuda_set_device(cuda_ctx->device);
++    g_wren_mmid[cuda_ctx->device].valid = false;
++    g_wren_mmid[cuda_ctx->device].ids = nullptr;
+
+     bool use_cuda_graph             = false;
+     bool cuda_graph_update_required = false;
+@@ -3849,6 +4155,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+
+ static void ggml_backend_cuda_event_record(ggml_backend_t backend, ggml_backend_event_t event) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
++    ggml_cuda_set_device(cuda_ctx->device);
+
+     CUDA_CHECK(cudaEventRecord((cudaEvent_t)event->context, cuda_ctx->stream()));
+ }
+@@ -3857,6 +4164,7 @@ static void ggml_backend_cuda_event_wait(ggml_backend_t backend, ggml_backend_ev
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
+
+     if (ggml_backend_is_cuda(backend)) {
++        ggml_cuda_set_device(cuda_ctx->device);
+         CUDA_CHECK(cudaStreamWaitEvent(cuda_ctx->stream(), (cudaEvent_t)event->context, 0));
+     } else {
+ #if 0
+@@ -4993,14 +5301,15 @@ static ggml_backend_event_t ggml_backend_cuda_device_event_new(ggml_backend_dev_
+ }
+
+ static void ggml_backend_cuda_device_event_free(ggml_backend_dev_t dev, ggml_backend_event_t event) {
+-    GGML_UNUSED(dev);
+-
++    ggml_backend_cuda_device_context * dev_ctx = (ggml_backend_cuda_device_context *)dev->context;
++    ggml_cuda_set_device(dev_ctx->device);
+     CUDA_CHECK(cudaEventDestroy((cudaEvent_t)event->context));
+     delete event;
+ }
+
+ static void ggml_backend_cuda_device_event_synchronize(ggml_backend_dev_t dev, ggml_backend_event_t event) {
+-    GGML_UNUSED(dev);
++    ggml_backend_cuda_device_context * dev_ctx = (ggml_backend_cuda_device_context *)dev->context;
++    ggml_cuda_set_device(dev_ctx->device);
+     CUDA_CHECK(cudaEventSynchronize((cudaEvent_t)event->context));
+ }
+
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index 7f5698a..9edb840 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -1889,6 +1889,52 @@ void ggml_cuda_mul_mat_vec_q(
+         ne03,              ne3,           s03, s13,              s3,               ids_stride, stream);
+ }
+
++void ggml_cuda_mul_mat_vec_q_preq(
++        ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1,
++        const void * src1_q8_1, ggml_tensor * dst) {
++    GGML_ASSERT(src1->type == GGML_TYPE_F32);
++    GGML_ASSERT(dst->type == GGML_TYPE_F32);
++
++    GGML_TENSOR_BINARY_OP_LOCALS;
++
++    cudaStream_t stream = ctx.stream();
++
++    const size_t ts_src0 = ggml_type_size(src0->type);
++    const size_t ts_dst  = ggml_type_size(dst->type);
++
++    GGML_ASSERT(nb00 == ts_src0);
++    GGML_ASSERT(nb10 == ggml_type_size(src1->type));
++    GGML_ASSERT(nb0  == ts_dst);
++
++    const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
++
++    const int64_t s01 = src0->nb[1] / ts_src0;
++    const int64_t s11 = ne10_padded / QK8_1;
++    const int64_t s1  = dst->nb[1] / ts_dst;
++    const int64_t s02 = src0->nb[2] / ts_src0;
++    const int64_t s2  = dst->nb[2] / ts_dst;
++    const int64_t s03 = src0->nb[3] / ts_src0;
++    const int64_t s3  = dst->nb[3] / ts_dst;
++
++    const int64_t s12 = ne11*s11;
++    const int64_t s13 = ne12*s12;
++
++    const int64_t ncols_dst          = ne1;
++    const int64_t nchannels_y        = ne12;
++    const int64_t nchannels_dst      = ne2;
++    const int64_t stride_col_dst     = s1;
++    const int64_t stride_col_y       = s11;
++    const int64_t stride_channel_dst = s2;
++    const int64_t stride_channel_y   = s12;
++
++    ggml_cuda_mm_fusion_args_device fusion_local{};
++    mul_mat_vec_q_switch_type(
++        src0->data, src0->type, src1_q8_1, nullptr, fusion_local, (float *) dst->data,
++        ne00, ne01, ncols_dst, s01, stride_col_y, stride_col_dst,
++        ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
++        ne03, ne3, s03, s13, s3, 0, stream);
++}
++
+ void ggml_cuda_op_mul_mat_vec_q(
+     ggml_backend_cuda_context & ctx,
+     const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, const char * src0_dd_i, const float * src1_ddf_i,
+diff --git a/ggml/src/ggml-cuda/mmvq.cuh b/ggml/src/ggml-cuda/mmvq.cuh
+index 5605bf7..89b2dda 100644
+--- a/ggml/src/ggml-cuda/mmvq.cuh
++++ b/ggml/src/ggml-cuda/mmvq.cuh
+@@ -11,6 +11,9 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc);
+ void ggml_cuda_mul_mat_vec_q(ggml_backend_cuda_context & ctx,
+     const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst, const ggml_cuda_mm_fusion_args_host * fusion = nullptr);
+
++void ggml_cuda_mul_mat_vec_q_preq(ggml_backend_cuda_context & ctx,
++    const ggml_tensor * src0, const ggml_tensor * src1, const void * src1_q8_1, ggml_tensor * dst);
++
+ void ggml_cuda_op_mul_mat_vec_q(
+     ggml_backend_cuda_context & ctx,
+     const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, const char * src0_dd_i, const float * src1_ddf_i,
+diff --git a/ggml/src/pvc-turbo.cu b/ggml/src/pvc-turbo.cu
+index e7b476c..4702eb4 100644
+--- a/ggml/src/pvc-turbo.cu
++++ b/ggml/src/pvc-turbo.cu
+@@ -7,6 +7,7 @@
+ #include <iostream>
+ #include <random>
+ #include <vector>
++#include <mutex>
+ #include <chrono>
+ #include <algorithm>
+ #include <cstring>
+@@ -955,9 +956,12 @@ extern "C" void r28_set_stream(int dev, void *s) {
+     if (dev >= 0 && dev < 4)
+         r28_override_s[dev] = (cudaStream_t)s;
+ }
++static std::mutex r28_mutex;
++
+ extern "C" bool r28_begin(int il, int nt, const int *id, const int *slots, int nslots, const float *x, float *out,
+                           float limit, int q1, int q2, const char *a, const char *b, const char *z, size_t as,
+                           size_t zs) {
++    std::lock_guard<std::mutex> r28_lk(r28_mutex);
+     NEED(!pending && !launched && reading == -1 && il >= 0 && il < 40 && nt >= 2 && nt <= 4 && 2 * as + zs <= step);
+     setup();
+     ++calls;
+@@ -1127,6 +1131,7 @@ extern "C" bool r28_begin(int il, int nt, const int *id, const int *slots, int n
+     return use;
+ }
+ extern "C" bool r28_take() {
++    std::lock_guard<std::mutex> r28_lk(r28_mutex);
+     if (!pending)
+         return false;
+     pending = false;
+@@ -1134,6 +1139,7 @@ extern "C" bool r28_take() {
+     return true;
+ }
+ extern "C" void r28_finish() {
++    std::lock_guard<std::mutex> r28_lk(r28_mutex);
+     if (reading >= 0) {
+         CK(cudaEventSynchronize(device4[reading].copy.read));
+         reading = -1;
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 761631a..920bd8b 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -29,6 +29,8 @@ set(LLAMA_CORE_SOURCES
+     llama-kv-cache-dsv4.cpp
+     llama-memory.cpp
+     llama-moe-cache.cpp
++    llama-prefill-pipeline.cpp
++    llama-prefill-engine.cpp
+     llama-memory-hybrid.cpp
+     llama-memory-hybrid-iswa.cpp
+     llama-memory-hybrid-idx.cpp
+diff --git a/src/llama-adapter.h b/src/llama-adapter.h
+index f0b1e50..c748182 100644
+--- a/src/llama-adapter.h
++++ b/src/llama-adapter.h
+@@ -19,6 +19,8 @@ struct llama_adapter_cvec {
+
+     ggml_tensor * apply_to(ggml_context * ctx, ggml_tensor * cur, int  il) const;
+
++    bool empty() const { return tensors.empty(); }
++
+     bool apply(
+             const llama_model & model,
+             const float * data,
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4f4d12e..9341103 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -10,6 +10,7 @@
+ #include "llama-mmap.h"
+ #include "llama-model.h"
+ #include "llama-moe-cache.h"
++#include "llama-kv-cache-dsv4.h"
+ #include "llama-ext.h"
+ #include "llama-sampler.h"
+ #include "llama.h"
+@@ -24,6 +25,8 @@
+ #include <string>
+ #include <unordered_map>
+
++extern void llama_prefill_pipeline_release(llama_context * ctx);
++
+ namespace {
+ struct RsiShapeSlot {
+     llm_graph_result_ptr res;
+@@ -654,6 +657,7 @@ llama_context::~llama_context() {
+     rsi_shape_caches().erase(this);
+     // wait for any pending asynchronous copies into the output buffers before they are freed
+     synchronize();
++    llama_prefill_pipeline_release(this);
+
+     // when training, ggml_opt allocates extra buffers through the scheduler, so the sizes no longer match the expectation
+     if (!model.no_alloc() && !opt_ctx) {
+@@ -815,6 +819,7 @@ void llama_context::sched_reserve() {
+     LLAMA_LOG_INFO("%s: reserving ...\n", __func__);
+
+     synchronize();
++    llama_prefill_pipeline_release(this);
+     rsi_shape_caches().erase(this);
+     rsi_sched_active = nullptr;
+
+@@ -2552,7 +2557,27 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         ggml_backend_event_wait(h_nextn_backend, ev_h_nextn_read.get());
+     }
+
+-    do {
++    // The pipeline consumes only a leading run of output-free plain-token
++    // ubatches.  Output-producing ubatches (including sparse outputs) remain in
++    // the serial loop below, so out_ids/output_swaps and DSpark's post-decode
++    // common_speculative_process() see the original batch layout and all
++    // layer_inp_dev rows.  Call the gate even for embedding/non-causal batches
++    // so the opt-in diagnostics record why it skipped.
++    uint32_t n_prefill_pipelined = 0;
++    {
++        int pipe_rc = decode_prefill_pipeline(mctx.get(), n_prefill_pipelined);
++        if (pipe_rc != 0) {
++            return pipe_rc;
++        }
++    }
++    const bool prefill_pipeline_done = n_prefill_pipelined > 0 && [&]() {
++        if (auto * dsv4 = dynamic_cast<llama_kv_cache_dsv4_context *>(mctx.get())) {
++            return n_prefill_pipelined >= dsv4->n_ubatches();
++        }
++        return false;
++    }();
++
++    while (!prefill_pipeline_done) {
+         const auto & ubatch = mctx->get_ubatch();
+
+         // count the outputs in this ubatch
+@@ -2744,7 +2769,11 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+
+         n_outputs_prev += n_outputs;
+         n_tokens_prev  += ubatch.n_tokens;
+-    } while (mctx->next());
++
++        if (!mctx->next()) {
++            break;
++        }
++    }
+
+     if (layer_inp_dev && ev_layer_inp_written) {
+         ggml_backend_event_record(ev_layer_inp_written.get(), layer_inp_backend);
+@@ -3312,6 +3341,19 @@ llm_graph_params llama_context::graph_params(
+     };
+ }
+
++ggml_cgraph * llama_context::build_graph_for_sched(
++            llm_graph_result * res,
++          const llama_ubatch & ubatch,
++const llama_memory_context_i * mctx,
++       ggml_backend_sched_t   act_sched) {
++    ggml_backend_sched_t prev_sched = rsi_sched_active;
++    rsi_sched_active = act_sched;
++    const auto gparams = graph_params(res, ubatch, mctx, ctx_type_to_graph_type(cparams.ctx_type));
++    ggml_cgraph * gf = model.build_graph(gparams);
++    rsi_sched_active = prev_sched;
++    return gf;
++}
++
+ void llama_context::sched_graph_realloc(ggml_backend_sched_t sched, ggml_cgraph * gf, bool backend_ids_changed, bool graph_size_changed, void * user_data) {
+     // reallocating after the backend assignments changed is expected, trace only the unexpected ones
+     if (backend_ids_changed) {
+@@ -3373,14 +3415,22 @@ ggml_status llama_context::graph_compute(
+
+ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, void * user_data) {
+     auto * lctx = static_cast<llama_context *>(user_data);
++    return lctx->sched_copy_experts_impl(backend, src, dst, graph, lctx->copy_experts);
++}
++
++bool llama_context::sched_copy_experts_slot(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, void * user_data) {
++    auto * u = static_cast<pipe_copy_user *>(user_data);
++    return u->lctx->sched_copy_experts_impl(backend, src, dst, graph, *u->state);
++}
++
++bool llama_context::sched_copy_experts_impl(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, copy_experts_info & st) {
++    auto * lctx = this;
+
+     // the slot maps of the MoE cache
+     if (lctx->moe_cache && lctx->moe_cache->copy(backend, src, dst, graph)) {
+         return true;
+     }
+
+-    auto & st = lctx->copy_experts;
+-
+     // the ids must be computed before the split starts, so only the first node of the split is considered
+     if (ggml_graph_n_nodes(graph) == 0) {
+         return false;
+@@ -3476,10 +3526,11 @@ llm_graph_cb llama_context::graph_get_cb() const {
+         if (ubatch.n_tokens < 32 || full_offload) {
+             if (il != -1 && (strcmp(name, "norm") == 0 || strcmp(name, "l_last") == 0)) {
+                 const auto & dev_layer = model.dev_layer(il);
++                ggml_backend_sched_t act_sched = rsi_cur_sched(sched);
+                 for (const auto & backend : backends) {
+                     if (ggml_backend_get_device(backend.get()) == dev_layer) {
+                         if (ggml_backend_supports_op(backend.get(), cur)) {
+-                            ggml_backend_sched_set_tensor_backend(sched.get(), cur, backend.get());
++                            ggml_backend_sched_set_tensor_backend(act_sched, cur, backend.get());
+                         }
+                     }
+                 }
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 82e6309..6a116fd 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -298,6 +298,14 @@ private:
+             const llama_memory_context_i * mctx,
+                           llm_graph_type   gtype) const;
+
++    // Build a graph while binding the thread-local active scheduler to `sched`
++    // (used by the staged prefill pipeline).
++    ggml_cgraph * build_graph_for_sched(
++                        llm_graph_result * res,
++                      const llama_ubatch & ubatch,
++            const llama_memory_context_i * mctx,
++                   ggml_backend_sched_t   sched);
++
+     llm_graph_cb graph_get_cb() const;
+
+     // parameters defining the backend scheduler instance
+@@ -320,9 +328,16 @@ private:
+     // ggml_backend_sched copy callback, copies only the experts used by MUL_MAT_ID and updates the MoE cache
+     static bool sched_copy_experts(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, void * user_data);
+
++    // Wren Option B: opt-in staged prefill path.  Consumes a leading run of
++    // eligible 24-token causal prompt ubatches and reports how many were
++    // processed (0 when the path is disabled or not eligible).
++    int decode_prefill_pipeline(llama_memory_context_i * mctx, uint32_t & n_pipelined);
++
+     // ggml_backend_sched realloc callback, counts and traces the graph reallocations of this context
+     static void sched_graph_realloc(ggml_backend_sched_t sched, ggml_cgraph * gf, bool backend_ids_changed, bool graph_size_changed, void * user_data);
+
++    friend struct llama_prefill_pipeline_state;
++
+     // disable auto fused ops (Flash Attention, Gated Delta Net) whose op lands on a device
+     // that differs from the layer it belongs to (usually due to missing backend support)
+     void resolve_fused_ops(const llama_memory_context_i * mctx, uint32_t n_seqs);
+@@ -433,6 +448,14 @@ private:
+
+     copy_experts_info copy_experts;
+
++    // Wren Option B: per-slot callback state for pipeline schedulers
++    struct pipe_copy_user {
++        llama_context *     lctx  = nullptr;
++        copy_experts_info * state = nullptr;
++    };
++    static bool sched_copy_experts_slot(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, void * user_data);
++    bool sched_copy_experts_impl(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, copy_experts_info & st);
++
+     // graph reallocations during inference where the backend assignments did not change, split by whether the
+     // graph size is the same as the previously scheduled one (unexpected) or different
+     int32_t n_reallocs_same = 0;
+diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
+index 0e8ec35..7b853cb 100644
+--- a/src/llama-kv-cache-dsv4.cpp
++++ b/src/llama-kv-cache-dsv4.cpp
+@@ -1955,6 +1955,7 @@ static llama_kv_cache::slot_info dsv4_build_full_sinfo(const llama_kv_cache * kv
+ }
+
+ llama_kv_cache_dsv4_raw_context::llama_kv_cache_dsv4_raw_context(llama_kv_cache_iswa * kv) :
++    kv_iswa(kv),
+     kv_swa(kv->get_swa()),
+     ctx_base_mem(nullptr),
+     ctx_swa_mem(nullptr),
+@@ -1968,6 +1969,7 @@ llama_kv_cache_dsv4_raw_context::llama_kv_cache_dsv4_raw_context(
+         llama_kv_cache_iswa * kv,
+         llama_context * lctx,
+         bool optimize) :
++    kv_iswa(kv),
+     kv_swa(kv->get_swa()),
+     ctx_base_mem(kv->get_base()->init_update(lctx, optimize)),
+     ctx_swa_mem(kv->get_swa()->init_update(lctx, optimize)),
+@@ -1982,18 +1984,43 @@ llama_kv_cache_dsv4_raw_context::llama_kv_cache_dsv4_raw_context(
+         slot_info_vec_t sinfos_swa_read,
+         std::vector<llama_ubatch> ubatches,
+         std::vector<llama_ubatch> ubatches_write) :
++    kv_iswa(kv),
+     kv_swa(kv->get_swa()),
++    sinfos_base_write(sinfos_base_write),
+     sinfos_write(std::move(sinfos_swa_write)),
+     sinfos_read(std::move(sinfos_swa_read)),
+     ubatches(std::move(ubatches)),
+     ubatches_write(std::move(ubatches_write)),
+     ctx_base_mem(std::make_unique<llama_kv_cache_context>(
+-                kv->get_base(), std::move(sinfos_base_write), this->ubatches_write)),
++                kv->get_base(), this->sinfos_base_write, this->ubatches_write)),
+     ctx_swa_mem(nullptr),
+     n_kv(kv_swa->get_size()),
+     status(LLAMA_MEMORY_STATUS_SUCCESS) {
+ }
+
++void llama_kv_cache_dsv4_raw_context::seek(size_t i) {
++    assert(i <= ubatches.size());
++    i_next = i;
++    if (!ubatches.empty()) {
++        auto * base = static_cast<llama_kv_cache_context *>(ctx_base_mem.get());
++        base->seek(i);
++    }
++}
++
++std::unique_ptr<llama_kv_cache_dsv4_raw_context> llama_kv_cache_dsv4_raw_context::slice(size_t i) const {
++    assert(i < ubatches.size());
++    auto pick_sinfo = [&](const slot_info_vec_t & v) {
++        slot_info_vec_t r;
++        if (i < v.size()) r.push_back(v[i]);
++        return r;
++    };
++    std::vector<llama_ubatch> ub(1, ubatches[i]);
++    std::vector<llama_ubatch> ubw(1, ubatches_write.at(i));
++    return std::make_unique<llama_kv_cache_dsv4_raw_context>(
++            kv_iswa, pick_sinfo(sinfos_base_write), pick_sinfo(sinfos_write), pick_sinfo(sinfos_read),
++            std::move(ub), std::move(ubw));
++}
++
+ bool llama_kv_cache_dsv4_raw_context::next() {
+     if (ubatches.empty()) {
+         return true;
+@@ -2147,6 +2174,19 @@ bool llama_kv_cache_dsv4_comp_context::next() {
+     return true;
+ }
+
++void llama_kv_cache_dsv4_comp_context::seek(size_t i) {
++    assert(i <= ubatches.size());
++    i_cur = i;
++}
++
++std::unique_ptr<llama_kv_cache_dsv4_comp_context> llama_kv_cache_dsv4_comp_context::slice(size_t i) const {
++    assert(i < ubatches.size());
++    slot_info_vec_t s;
++    s.push_back(sinfos.at(i));
++    std::vector<llama_ubatch> ub(1, ubatches.at(i));
++    return std::make_unique<llama_kv_cache_dsv4_comp_context>(kv, std::move(s), std::move(ub));
++}
++
+ uint32_t llama_kv_cache_dsv4_comp_context::get_n_kv() const {
+     return n_kv;
+ }
+@@ -2263,6 +2303,54 @@ llama_kv_cache_dsv4_context::llama_kv_cache_dsv4_context(
+
+ llama_kv_cache_dsv4_context::~llama_kv_cache_dsv4_context() = default;
+
++llama_kv_cache_dsv4_context::llama_kv_cache_dsv4_context(
++        llama_kv_cache_dsv4 * kv,
++        slice_tag,
++        const llama_kv_cache_dsv4_context & src,
++        size_t i) :
++    ubatches(1, src.ubatches.at(i)),
++    plans_csa(src.plans_csa.empty() ? std::vector<comp_plan>() : std::vector<comp_plan>{ src.plans_csa.at(i) }),
++    plans_hca(src.plans_hca.empty() ? std::vector<comp_plan>() : std::vector<comp_plan>{ src.plans_hca.at(i) }),
++    plans_lid(src.plans_lid.empty() ? std::vector<comp_plan>() : std::vector<comp_plan>{ src.plans_lid.at(i) }),
++    ctx_raw(src.ctx_raw->slice(i)),
++    ctx_csa_mem(nullptr),
++    ctx_hca_mem(nullptr),
++    ctx_lid_mem(nullptr),
++    ctx_csa(src.ctx_csa->slice(i)),
++    ctx_hca(src.ctx_hca->slice(i)),
++    ctx_lid(src.ctx_lid->slice(i)),
++    csa_state(src.csa_state),
++    hca_state(src.hca_state),
++    lid_state(src.lid_state),
++    status(LLAMA_MEMORY_STATUS_SUCCESS),
++    kv(kv) {
++}
++
++std::unique_ptr<llama_kv_cache_dsv4_context> llama_kv_cache_dsv4_context::slice(size_t i) const {
++    assert(i < ubatches.size());
++    assert(status == LLAMA_MEMORY_STATUS_SUCCESS);
++    return std::unique_ptr<llama_kv_cache_dsv4_context>(
++            new llama_kv_cache_dsv4_context(kv, slice_tag{}, *this, i));
++}
++
++void llama_kv_cache_dsv4_context::seek(size_t i) {
++    assert(i <= ubatches.size());
++    i_next = i;
++    ctx_raw->seek(i);
++    ctx_csa->seek(i);
++    ctx_hca->seek(i);
++    ctx_lid->seek(i);
++    if (ctx_csa_mem) {
++        if (auto * p = dynamic_cast<llama_kv_cache_context *>(ctx_csa_mem.get())) p->seek(i);
++    }
++    if (ctx_hca_mem) {
++        if (auto * p = dynamic_cast<llama_kv_cache_context *>(ctx_hca_mem.get())) p->seek(i);
++    }
++    if (ctx_lid_mem) {
++        if (auto * p = dynamic_cast<llama_kv_cache_context *>(ctx_lid_mem.get())) p->seek(i);
++    }
++}
++
+ bool llama_kv_cache_dsv4_context::next() {
+     assert(status == LLAMA_MEMORY_STATUS_SUCCESS);
+
+diff --git a/src/llama-kv-cache-dsv4.h b/src/llama-kv-cache-dsv4.h
+index 50cb11b..0b04e8e 100644
+--- a/src/llama-kv-cache-dsv4.h
++++ b/src/llama-kv-cache-dsv4.h
+@@ -221,6 +221,9 @@ public:
+     llama_memory_status get_status() const override;
+     const llama_ubatch & get_ubatch() const override;
+
++    void seek(size_t i);
++    std::unique_ptr<llama_kv_cache_dsv4_raw_context> slice(size_t i) const;
++
+     uint32_t get_n_kv() const;
+     uint32_t get_n_write() const;
+
+@@ -239,8 +242,10 @@ public:
+ private:
+     size_t i_next = 0;
+
++    llama_kv_cache_iswa * kv_iswa = nullptr;
+     llama_kv_cache * kv_swa = nullptr;
+
++    slot_info_vec_t sinfos_base_write;
+     slot_info_vec_t sinfos_write;
+     slot_info_vec_t sinfos_read;
+     std::vector<llama_ubatch> ubatches;
+@@ -268,6 +273,8 @@ public:
+             std::vector<llama_ubatch> ubatches);
+
+     bool next();
++    void seek(size_t i);
++    std::unique_ptr<llama_kv_cache_dsv4_comp_context> slice(size_t i) const;
+
+     uint32_t get_n_kv() const;
+
+@@ -394,7 +401,16 @@ public:
+
+     int32_t get_comp_read_layer(int32_t il) const;
+
++    // Wren Option B: random access and independent single-ubatch views.
++    size_t n_ubatches() const { return ubatches.size(); }
++    const llama_ubatch & get_ubatch_at(size_t i) const { return ubatches.at(i); }
++    void seek(size_t i);
++    std::unique_ptr<llama_kv_cache_dsv4_context> slice(size_t i) const;
++
+ private:
++    struct slice_tag {};
++    llama_kv_cache_dsv4_context(llama_kv_cache_dsv4 * kv, slice_tag, const llama_kv_cache_dsv4_context & src, size_t i);
++
+     size_t i_next = 0;
+
+     std::vector<llama_ubatch> ubatches;
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index 2d5b6a5..54ff974 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -3191,6 +3191,20 @@ bool llama_kv_cache_context::next() {
+     return true;
+ }
+
++void llama_kv_cache_context::seek(size_t i) {
++    assert(i <= ubatches.size());
++    i_cur = i;
++}
++
++std::unique_ptr<llama_kv_cache_context> llama_kv_cache_context::slice(size_t i) const {
++    assert(i < ubatches.size());
++    slot_info_vec_t s;
++    s.push_back(sinfos.at(i));
++    std::vector<llama_ubatch> u;
++    u.push_back(ubatches.at(i));
++    return std::make_unique<llama_kv_cache_context>(kv, std::move(s), std::move(u));
++}
++
+ bool llama_kv_cache_context::apply() {
+     assert(!llama_memory_status_is_fail(status));
+
+diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
+index acff46e..54e0b55 100644
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -422,6 +422,13 @@ public:
+     llama_memory_status  get_status() const override;
+     const llama_ubatch & get_ubatch() const override;
+
++    // Wren Option B: random access to a prepared ubatch, used by the staged
++    // prefill pipeline.  seek() only advances the view counters; apply() still
++    // commits metadata in order.  slice() creates an independent single-ubatch
++    // view sharing the underlying cache.
++    void seek(size_t i);
++    std::unique_ptr<llama_kv_cache_context> slice(size_t i) const;
++
+     //
+     // llama_kv_cache_context specific API
+     //
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index 2b04b55..d4338d9 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -11,6 +11,8 @@
+
+ #include <algorithm>
+ #include <array>
++#include <atomic>
++#include <mutex>
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -338,6 +340,17 @@ struct llama_moe_cache::impl {
+         ggml_context_ptr ctx;
+         ggml_backend_buffer_ptr buf;
+         size_t buf_size = 0;
++
++        // Wren Option B: pinned ids staging buffer and completion event so
++        // reading routing ids does not pageable-sync the whole device stream.
++        ggml_backend_buffer_ptr ids_buf;
++        size_t ids_cap = 0;
++        ggml_backend_event_t ids_event = nullptr;
++        std::unique_ptr<std::mutex> ids_mutex;
++        // Per-device lock for cache plans and bank/slot-map updates.  Groups,
++        // banks and LRU state are per device; a global lock here serialized all
++        // stage workers while one device waited on upload buffer reuse.
++        std::unique_ptr<std::mutex> copy_mutex;
+     };
+
+     // layers of the same device with the same expert tensor layout share the banks and the LRU of a group
+@@ -361,7 +374,7 @@ struct llama_moe_cache::impl {
+         ggml_tensor * cpu_map  = nullptr;   // I32 [1, n_expert] in host memory, if cpu_share > 0
+         std::vector<int32_t> cpu_experts;   // experts set in cpu_map
+         uint32_t cpu_acc = 0;               // fraction of a miss carried over to the next plan, in 1/65536
+-        int32_t n_used = 0;                 // experts selected per token by the graph, set by build_lookup
++        std::atomic<int32_t> n_used{0};     // experts selected per token by the graph, set by build_lookup
+         std::vector<ggml_tensor *> experts; // host expert tensors, in the order of the banks
+         std::vector<std::array<std::vector<float>, LLAMA_MOE_CACHE_SCALE_COUNT>> scales;
+     };
+@@ -394,9 +407,10 @@ struct llama_moe_cache::impl {
+     std::unordered_map<const ggml_tensor *, binding> bindings; // host experts -> cached experts
+     std::unordered_map<const ggml_tensor *, std::pair<int32_t, bool>> layer_of; // slot map -> layer, and if the graph that looks it up has a CPU part
+
+-    std::vector<int32_t> ids;
+-    std::vector<moe_cache_lru::fill> fills;
+-    std::vector<moe_cache_lru::fill> cpu;
++    // Wren Option B: copy() is called concurrently by per-device pipeline stage
++    // workers.  The backend synchronize that produces ids happens outside this
++    // lock; only the cache plan / bank mutation / shared scratch is serialized.
++    mutable std::mutex cache_mutex;
+
+     float    cpu_share = 0.0f;
+     uint32_t cpu_share_q = 0; // cpu_share in 1/65536, integer so that a simulator can reproduce the rounding
+@@ -426,6 +440,11 @@ struct llama_moe_cache::impl {
+         if (devices.empty()) {
+             throw std::runtime_error("MoE cache requires a GPU backend");
+         }
++        for (auto & d : devices) {
++            d.ids_mutex = std::make_unique<std::mutex>();
++            d.copy_mutex = std::make_unique<std::mutex>();
++            d.ids_event = ggml_backend_event_new(ggml_backend_get_device(d.backend));
++        }
+         if (model.split_mode() == LLAMA_SPLIT_MODE_TENSOR) {
+             throw std::runtime_error("MoE cache does not support tensor parallelism");
+         }
+@@ -531,6 +550,27 @@ struct llama_moe_cache::impl {
+             }
+         }
+
++        // Optional per-device ceilings only shrink the configured cache.
++        // Preserve the layer split and do not redistribute reserved space.
++        if (const char * limits = std::getenv("WREN_MOE_CEILINGS_MIB")) {
++            unsigned cap[4] = {};
++            char extra;
++            if (model.devices.size() != 4 || std::sscanf(limits, "%u,%u,%u,%u%c",
++                    &cap[0], &cap[1], &cap[2], &cap[3], &extra) != 4) {
++                throw std::runtime_error("WREN_MOE_CEILINGS_MIB requires four device ceilings");
++            }
++            for (device & d : devices) {
++                if (!d.host_bytes || !size) continue;
++                ggml_backend_dev_t dev = ggml_backend_get_device(d.backend);
++                auto it = std::find_if(model.devices.begin(), model.devices.end(),
++                        [&](const llama_device & ld) { return ld.dev == dev; });
++                GGML_ASSERT(it != model.devices.end());
++                unsigned mib = cap[it - model.devices.begin()];
++                if (mib == 0 || mib > 65536) throw std::runtime_error("invalid Wren cache ceiling");
++                d.split = std::min(d.split, (double) mib * 1048576.0 * split_sum / (double) size);
++            }
++        }
++
+         // within a device the budget is split by the size of the experts, so each group caches the same fraction of its experts
+         cpu_share_q = (uint32_t) std::lround(cpu_share*65536.0f);
+         if (const char * path = getenv("LLAMA_MOE_CACHE_TRACE"); path != nullptr && *path != '\0') {
+@@ -623,6 +663,7 @@ struct llama_moe_cache::impl {
+                     ggml_tensor * bank   = g.banks[ip];
+                     ggml_tensor * cached = ggml_view_3d(ctx, bank, bank->ne[0], bank->ne[1], g.n_slots + n_zero, bank->nb[1], bank->nb[2], 0);
+                     ggml_format_name(cached, "moe_cache.%s", l.experts[ip]->name);
++                    cached->op_params[2] = n_zero; // Wren: number of trailing zero slots in the cache view
+                     llama_moe_cache_scales bound = scales[ip];
+                     for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
+                         ggml_tensor * scale      = scales[ip][k];
+@@ -768,7 +809,7 @@ struct llama_moe_cache::impl {
+         }
+     }
+
+-    void write_trace(int32_t il, int32_t n_used) {
++    void write_trace(int32_t il, int32_t n_used, const std::vector<int32_t> & ids) {
+         const int32_t rec[3] = { il, n_used, (int32_t) ids.size() };
+         fwrite(rec, sizeof(int32_t), 3, trace);
+         fwrite(ids.data(), sizeof(int32_t), ids.size(), trace);
+@@ -779,6 +820,12 @@ struct llama_moe_cache::impl {
+         if (trace != nullptr) {
+             fclose(trace);
+         }
++        for (auto & d : devices) {
++            if (d.ids_event != nullptr) {
++                ggml_backend_event_free(d.ids_event);
++                d.ids_event = nullptr;
++            }
++        }
+     }
+
+     // the slot map of layer il, if its experts can be read from the cache for n_tokens tokens, nullptr otherwise
+@@ -850,6 +897,7 @@ struct llama_moe_cache::impl {
+             n++;
+         }
+
++        std::lock_guard<std::mutex> cache_lk(cache_mutex);
+         ggml_tensor * bank = g.banks[b.ip];
+         ggml_reset(ctx_views.get());
+         ggml_tensor * src_view = ggml_view_3d(ctx_views.get(), bank, bank->ne[0], bank->ne[1], n, bank->nb[1], bank->nb[2], slots[e]*bank->nb[2]);
+@@ -900,18 +948,57 @@ struct llama_moe_cache::impl {
+         GGML_ASSERT(ggml_is_contiguous(sel));
+
+         // a copy of the 1D ids has no source to read the shape from
+-        const int32_t n_used = l.n_used;
++        const int32_t n_used = l.n_used.load(std::memory_order_acquire);
+         GGML_ASSERT(n_used > 0 && ggml_nelements(sel) % n_used == 0);
+         const int64_t n_tokens = ggml_nelements(sel)/n_used;
+
+-        ids.resize(ggml_nelements(sel));
+-        ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ggml_nbytes(sel));
+-        ggml_backend_synchronize(backend);
++        // Wren Option B: read the selected ids through a pinned staging
++        // buffer and wait only on their completion event, before taking the
++        // cache lock, so stages on other devices can plan and upload their
++        // own layers concurrently.
++        static const bool wren_moelog = getenv("WRENPIPE_SPLITLOG") != nullptr;
++        const int64_t ml_t0 = wren_moelog ? ggml_time_us() : 0;
++        std::vector<int32_t> ids(ggml_nelements(sel));
++        const size_t ids_bytes = ggml_nbytes(sel);
++        device & dev = devices[g.id];
++        bool staged_ids = false;
++        {
++            std::lock_guard<std::mutex> ids_lk(*dev.ids_mutex);
++            if (dev.ids_event != nullptr) {
++                if (dev.ids_buf == nullptr || dev.ids_cap < ids_bytes) {
++                    ggml_backend_buffer_type_t hbuft = ggml_backend_dev_host_buffer_type(ggml_backend_get_device(dev.backend));
++                    if (hbuft != nullptr) {
++                        size_t cap = ((ids_bytes + 4095) / 4096) * 4096;
++                        if (cap < 4096) cap = 4096;
++                        dev.ids_buf.reset(ggml_backend_buft_alloc_buffer(hbuft, cap));
++                        dev.ids_cap = dev.ids_buf ? cap : 0;
++                    }
++                }
++                if (dev.ids_buf != nullptr) {
++                    void * stage = ggml_backend_buffer_get_base(dev.ids_buf.get());
++                    ggml_backend_tensor_get_async(backend, sel, stage, 0, ids_bytes);
++                    ggml_backend_event_record(dev.ids_event, backend);
++                    ggml_backend_event_synchronize(dev.ids_event);
++                    memcpy(ids.data(), stage, ids_bytes);
++                    staged_ids = true;
++                }
++            }
++        }
++        if (!staged_ids) {
++            ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ids_bytes);
++            ggml_backend_synchronize(backend);
++        }
++        const int64_t ml_t1 = wren_moelog ? ggml_time_us() : 0;
+
++        std::unique_lock<std::mutex> cache_lk(*dev.copy_mutex);
++        const int64_t ml_t2 = wren_moelog ? ggml_time_us() : 0;
+         if (trace != nullptr) {
+-            write_trace(il, n_used);
++            write_trace(il, n_used, ids);
+         }
+
++        std::vector<moe_cache_lru::fill> fills;
++        std::vector<moe_cache_lru::fill> cpu;
++
+         // part of the misses is computed on the CPU once the cache is full, the carry keeps the share right on average
+         const uint32_t share_q = has_cpu && g.lru.n_filled == g.lru.n_slots ? cpu_share_q : 0;
+         auto n_cpu = [&](size_t n_miss) {
+@@ -923,6 +1010,7 @@ struct llama_moe_cache::impl {
+         if (!g.lru.plan(il, ids.data(), ids.size(), n_tokens, n_used, n_zero, n_cpu, fills, cpu, n_hit)) {
+             GGML_ABORT("the MoE cache is too small for the experts selected in layer %d", il);
+         }
++        const int64_t ml_t3 = wren_moelog ? ggml_time_us() : 0;
+         if (has_cpu) {
+             int32_t * cpu_map = (int32_t *) l.cpu_map->data;
+             for (int32_t e : l.cpu_experts) {
+@@ -1005,6 +1093,12 @@ struct llama_moe_cache::impl {
+         if (!custom28) {
+             ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
+         }
++        if (wren_moelog) {
++            const int64_t ml_t4 = ggml_time_us();
++            fprintf(stderr, "WRENMOE backend=%s layer=%d ids_us=%lld lock_us=%lld plan_us=%lld upload_us=%lld fills=%zu hits=%zu\n",
++                    ggml_backend_name(backend), il, (long long)(ml_t1-ml_t0), (long long)(ml_t2-ml_t1),
++                    (long long)(ml_t3-ml_t2), (long long)(ml_t4-ml_t3), fills.size(), n_hit);
++        }
+
+         return true;
+     }
+@@ -1083,7 +1177,7 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
+     ggml_backend_sched_set_tensor_backend(g.sched, slots, pimpl->backend(il));
+     g.cb(slots, "ffn_moe_slots", il);
+
+-    pimpl->layers[il].n_used = (int32_t) selected_experts->ne[0];
++    pimpl->layers[il].n_used.store((int32_t) selected_experts->ne[0], std::memory_order_release);
+
+     // add the lookup now: the transform of a Hadamard-folded expert reads host weights and would start its split first
+     ggml_build_forward_expand(g.gf, slots);
+diff --git a/src/llama-prefill-engine.cpp b/src/llama-prefill-engine.cpp
+new file mode 100644
+index 0000000..50365f2
+--- /dev/null
++++ b/src/llama-prefill-engine.cpp
+@@ -0,0 +1,1327 @@
++// Wren Option B: opt-in pipelined prefill engine.
++//
++// A leading run
++// of causal 24-token prompt ubatches is processed by one FIFO worker per GPU
++// device stage.  Every in-flight microbatch owns a dedicated scheduler and
++// graph result, a sliced DSV4 memory context and its own expert-copy state.
++// Stage completion is ordered with backend events; cross-device handoff uses
++// host staging (no peer DMA).  Unsupported shapes or unavailable buffers fail
++// closed to the original serial path before any KV metadata is applied.
++
++#include "llama-context.h"
++extern void llama_prefill_pipeline_release(llama_context * ctx);
++#include "llama-prefill-pipeline.h"
++
++#include "llama-impl.h"
++#include "llama-batch.h"
++#include "llama-model.h"
++#include "llama-kv-cache-dsv4.h"
++#include "llama-moe-cache.h"
++
++#include "ggml.h"
++#include "ggml-backend.h"
++#include "ggml-cpp.h"
++#include "ggml-cpu.h"
++#include "../ggml/src/ggml-impl.h"
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <numeric>
++#include <string>
++#include <unordered_map>
++#include <utility>
++#include <vector>
++
++namespace {
++
++static int parse_layer_suffix(const char * name) {
++    if (name == nullptr) return -1;
++    const char * dash = strrchr(name, '-');
++    if (dash != nullptr && dash[1] != '\0') {
++        char * end = nullptr;
++        long v = strtol(dash + 1, &end, 10);
++        if (end != dash + 1 && *end == '\0' && v >= 0 && v <= 100000) {
++            return (int) v;
++        }
++    }
++    // KV/state cache tensors use names such as cache_k_l10 / dsv4_csa_state_kv_l10.
++    const char * p = name;
++    while ((p = strstr(p, "_l")) != nullptr) {
++        const char * q = p + 2;
++        if (*q >= '0' && *q <= '9') {
++            char * end = nullptr;
++            long v = strtol(q, &end, 10);
++            if (end != q && v >= 0 && v <= 100000) {
++                while (*end == ' ') end++;
++                if (*end == '\0' || strncmp(end, "(view)", 6) == 0) return (int) v;
++            }
++        }
++        p += 2;
++    }
++    return -1;
++}
++
++static bool is_view_op(enum ggml_op op) {
++    switch (op) {
++        case GGML_OP_NONE:
++        case GGML_OP_RESHAPE:
++        case GGML_OP_VIEW:
++        case GGML_OP_PERMUTE:
++        case GGML_OP_TRANSPOSE:
++            return true;
++        default:
++            return false;
++    }
++}
++
++static bool backend_is_cpu(ggml_backend_t backend) {
++    if (backend == nullptr) return false;
++    return ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU;
++}
++
++static std::string vformat_str(const char * fmt, va_list ap) {
++    va_list cp;
++    va_copy(cp, ap);
++    const int n = vsnprintf(nullptr, 0, fmt, cp);
++    va_end(cp);
++    if (n <= 0) return std::string();
++    std::string out((size_t) n, '\0');
++    va_copy(cp, ap);
++    vsnprintf(out.data(), out.size() + 1, fmt, cp);
++    va_end(cp);
++    return out;
++}
++
++static std::string format_str(const char * fmt, ...) {
++    va_list ap;
++    va_start(ap, fmt);
++    std::string out = vformat_str(fmt, ap);
++    va_end(ap);
++    return out;
++}
++
++static bool log_env_enabled() {
++    const char * v = getenv("WREN_PREFILL_PIPE_LOG");
++    return v != nullptr && v[0] != '\0' && strcmp(v, "0") != 0;
++}
++
++// Pure activation/math ops that the scheduler may place on the adjacent device
++// at a layer boundary (e.g. hc_attn_pre and the following pre-norm for layer 10
++// use layer 9's outputs under RSI_HCPRE_ANYDEV).  They carry no KV/cache side
++// effects; state writes (SET_ROWS/CPY) and attention remain owner-checked.
++static bool is_pure_cross_device_op(enum ggml_op op) {
++    switch (op) {
++        case GGML_OP_DSV4_HC_PRE:
++        case GGML_OP_DSV4_HC_COMB:
++        case GGML_OP_DSV4_HC_POST:
++        case GGML_OP_NORM:
++        case GGML_OP_RMS_NORM:
++        case GGML_OP_GROUP_NORM:
++        case GGML_OP_ADD:
++        case GGML_OP_MUL:
++        case GGML_OP_SCALE:
++        case GGML_OP_UNARY:
++        case GGML_OP_CONT:
++            return true;
++        default:
++            return false;
++    }
++}
++
++// Every early return in the pipeline is classified by one of these gates.
++// Counters are always accumulated; concise markers are emitted when
++// WREN_PREFILL_PIPE_LOG is enabled (first occurrences and periodically).
++enum GateId : int {
++    G_CONFIG = 0,
++    G_MEM_TYPE,
++    G_ARCH,
++    G_CTX_TYPE,
++    G_CAUSAL,
++    G_UBATCH,
++    G_MOE_CACHE,
++    G_SPLIT_MODE,
++    G_LORA,
++    G_CVEC,
++    G_EMBEDDINGS,
++    G_SAMPLERS,
++    G_EVAL_CB,
++    G_LAYER_INP_HOST,
++    G_LAYER_INP_MISSING,
++    G_UB_COUNT,
++    G_UB_SHAPE,
++    G_UB_SEQS,
++    G_UB_MIXED,
++    G_UB_EMBD,
++    G_UB_SPAN,
++    G_UB_BATCH_IDXS,
++    G_UB_NPOS,
++    G_UB_PTRS,
++    G_UB_SEQ_RANGE,
++    G_UB_OUTPUT,
++    G_UB_SEQ_ID,
++    G_UB_POS,
++    G_RUN_SEQ,
++    G_RUN_POS,
++    G_RUN_SHORT,
++    G_POOL_NO_ALLOC,
++    G_POOL_EVAL_CB,
++    G_POOL_BACKENDS,
++    G_POOL_CPU,
++    G_POOL_MEM,
++    G_POOL_MEM_INIT,
++    G_POOL_SCHED,
++    G_POOL_RESERVE,
++    G_POOL_ANALYZE,
++    G_POOL_LAYER_INP,
++    G_POOL_STAGE_MISMATCH,
++    G_POOL_EVENTS,
++    G_PREPARE_FAIL,
++    G_EXEC_FAIL,
++    G_COUNT
++};
++
++static const char * const kGateNames[G_COUNT] = {
++    "config", "memory_type", "arch", "ctx_type", "causal", "ubatch", "moe_cache",
++    "split_mode", "lora", "cvec", "embeddings", "samplers", "eval_cb",
++    "layer_inp_host", "layer_inp_missing", "ub_count", "ub_shape", "ub_seqs",
++    "ub_mixed", "ub_embd", "ub_span", "ub_batch_idxs", "ub_npos", "ub_ptrs",
++    "ub_seq_range", "ub_output", "ub_seq_id", "ub_pos", "run_seq", "run_pos",
++    "run_short", "pool_no_alloc", "pool_eval_cb", "pool_backends", "pool_cpu",
++    "pool_mem", "pool_mem_init", "pool_sched", "pool_reserve", "pool_analyze",
++    "pool_layer_inp", "pool_stage_mismatch", "pool_events", "prepare_fail", "exec_fail",
++};
++static_assert(sizeof(kGateNames) / sizeof(kGateNames[0]) == (size_t) G_COUNT,
++              "gate name table must match GateId");
++
++} // namespace
++
++struct llama_prefill_pipeline_state final : public wren_pipe::Hooks {
++    struct PipeSlot {
++        llama_context * lctx = nullptr;
++        ggml_backend_sched_ptr sched;
++        llm_graph_result_ptr   res;
++        std::unique_ptr<llama_kv_cache_dsv4_context> slice;
++        llama_context::copy_experts_info copy_experts;
++        llama_context::pipe_copy_user    copy_user;
++        std::vector<wren_pipe::StageSpan> stages;
++        int prev_backend_id = -1;
++        int job = -1;
++    };
++
++    llama_context * lctx = nullptr;
++    wren_pipe::Config cfg;
++    bool pool_ready = false;
++    int n_slots = 0;
++    int n_backends = 0;
++    int cpu_backend_id = -1;
++    int n_stages = 0;
++    std::vector<int> stage_primary;
++    std::vector<std::unique_ptr<std::mutex>> backend_mutex;
++    std::atomic<long long> lock_wait_us{0};
++    std::array<std::atomic<long long>, 8> lock_wait_by_backend{};
++
++    std::vector<std::unique_ptr<PipeSlot>> slots;
++    // events[slot][stage][backend]
++    std::vector<std::vector<std::vector<ggml_backend_event_t>>> events;
++
++    // current decode call
++    llama_kv_cache_dsv4_context * run_parent = nullptr;
++    uint32_t run_len = 0;
++    std::vector<std::pair<llama_seq_id, llama_pos>> rollback;
++    int prepare_error_code = -3;
++    bool log_each = false;
++    bool warned_invalid_env = false;
++    bool warned_no_mem = false;
++    long long runs = 0;
++    long long runs_ok = 0;
++    long long errors = 0;
++    std::array<std::atomic<long long>, G_COUNT> gate_counts {};
++    std::atomic<long long> n_calls {0};
++    std::atomic<long long> n_skipped {0};
++    std::atomic<long long> n_fallbacks {0};
++    std::atomic<long long> n_ok {0};
++    std::atomic<long long> n_failed {0};
++    std::string last_error;
++    int64_t t_origin_us = ggml_time_us();
++
++    explicit llama_prefill_pipeline_state(llama_context * ctx) : lctx(ctx) {
++        for (auto & c : gate_counts) c.store(0, std::memory_order_relaxed);
++        log_each = log_env_enabled();
++    }
++
++    ~llama_prefill_pipeline_state() {
++        release_pool();
++    }
++
++    void hit_gate(GateId id, const std::string & detail = std::string()) {
++        if (id < 0 || id >= G_COUNT) return;
++        const long long c = gate_counts[id].fetch_add(1, std::memory_order_relaxed) + 1;
++        if (!log_each) return;
++        if (c != 1 && c != 2 && c != 4 && c != 8 && c != 16 && (c % 256) != 0) return;
++        if (!detail.empty()) {
++            LLAMA_LOG_INFO("%s: WRENPIPE gate reason=%s count=%lld %s\n",
++                    __func__, kGateNames[id], c, detail.c_str());
++        } else {
++            LLAMA_LOG_INFO("%s: WRENPIPE gate reason=%s count=%lld\n",
++                    __func__, kGateNames[id], c);
++        }
++    }
++
++    void log_counters(const char * when) {
++        if (!log_each) return;
++        std::string gates;
++        for (int i = 0; i < G_COUNT; ++i) {
++            const long long c = gate_counts[i].load(std::memory_order_relaxed);
++            if (c <= 0) continue;
++            if (!gates.empty()) gates += ',';
++            gates += kGateNames[i];
++            gates += '=';
++            gates += std::to_string(c);
++        }
++        if (gates.empty()) gates = "none";
++        LLAMA_LOG_INFO("%s: WRENPIPE counters when=%s calls=%lld skipped=%lld fallback=%lld ok=%lld failed=%lld gates={%s}\n",
++                __func__, when,
++                n_calls.load(std::memory_order_relaxed),
++                n_skipped.load(std::memory_order_relaxed),
++                n_fallbacks.load(std::memory_order_relaxed),
++                n_ok.load(std::memory_order_relaxed),
++                n_failed.load(std::memory_order_relaxed),
++                gates.c_str());
++    }
++
++    int skip_run(GateId id, const std::string & detail = std::string()) {
++        n_skipped.fetch_add(1, std::memory_order_relaxed);
++        hit_gate(id, detail);
++        return 0;
++    }
++
++    // ---------------------------------------------------------------------
++    // pool / lifecycle
++    // ---------------------------------------------------------------------
++
++    void release_pool() {
++        if (log_each && n_calls.load(std::memory_order_relaxed) > 0) {
++            log_counters("release");
++        }
++        if (!pool_ready && slots.empty()) return;
++        for (auto & s : slots) {
++            if (s && s->sched) {
++                ggml_backend_sched_synchronize(s->sched.get());
++            }
++        }
++        for (auto & sv : events) {
++            for (auto & stv : sv) {
++                for (auto & ev : stv) {
++                    if (ev) {
++                        ggml_backend_event_free(ev);
++                        ev = nullptr;
++                    }
++                }
++            }
++        }
++        events.clear();
++        slots.clear();
++        backend_mutex.clear();
++        pool_ready = false;
++        n_slots = 0;
++        n_stages = 0;
++        stage_primary.clear();
++    }
++
++    bool is_aux_buffer(const ggml_tensor * dst) const {
++        if (dst == nullptr) return false;
++        const ggml_tensor * base = dst->view_src ? dst->view_src : dst;
++        auto match = [&](const ggml_tensor * aux) {
++            if (aux == nullptr) return false;
++            if (base == aux) return true;
++            if (base->buffer != nullptr && base->buffer == aux->buffer) return true;
++            return false;
++        };
++        return match(lctx->layer_inp_dev) || match(lctx->h_nextn_dev);
++    }
++
++    bool node_is_aux_write(const ggml_tensor * node) const {
++        if (node == nullptr) return false;
++        if (node->op != GGML_OP_SET_ROWS && node->op != GGML_OP_CPY) return false;
++        if (is_aux_buffer(node)) return true;
++        if (node->op == GGML_OP_SET_ROWS) {
++            // SET_ROWS result is a view of the destination; src[2] is that view.
++            for (int k = 0; k < GGML_MAX_SRC; ++k) {
++                if (node->src[k] != nullptr && is_aux_buffer(node->src[k])) return true;
++            }
++        }
++        return false;
++    }
++
++    size_t layer_inp_enabled_count() const {
++        size_t n = 0;
++        for (bool enabled : lctx->cparams.embeddings_layer_inp) {
++            if (enabled) n++;
++        }
++        return n;
++    }
++
++    bool analyze_stages(ggml_backend_sched_t sched, std::vector<wren_pipe::StageSpan> & out,
++                        std::string & err, int * out_aux_writes = nullptr) const {
++        static const bool dump_splits = getenv("WRENPIPE_DUMP_SPLITS") != nullptr;
++        static std::atomic<bool> dumped{false};
++        const int n_splits = ggml_backend_sched_get_n_splits(sched);
++        if (n_splits <= 0) {
++            err = "no splits";
++            return false;
++        }
++        std::vector<wren_pipe::SplitDesc> descs;
++        descs.reserve((size_t) n_splits);
++        std::vector<std::string> split_tags;
++        split_tags.reserve((size_t) n_splits);
++        int aux_writes = 0;
++        for (int sid = 0; sid < n_splits; ++sid) {
++            wren_pipe::SplitDesc d;
++            d.backend_id = ggml_backend_sched_get_split_backend_id(sched, sid);
++            if (d.backend_id < 0 || d.backend_id >= n_backends) {
++                err = format_str("split %d backend id %d out of range", sid, d.backend_id);
++                return false;
++            }
++            ggml_backend_t backend = ggml_backend_sched_get_backend(sched, d.backend_id);
++            d.is_cpu = backend_is_cpu(backend);
++            ggml_cgraph * sg = ggml_backend_sched_get_split_graph(sched, sid);
++            if (sg == nullptr) {
++                err = format_str("split %d graph missing", sid);
++                return false;
++            }
++            bool has_nonview = false;
++            bool all_aux = true;
++            bool all_nonprimary_safe = true;
++            bool has_cross_owner = false;
++            std::string first_node;
++            std::vector<std::string> op_names;
++            std::string nonpure_nodes;
++            int layer_min = -1, layer_max = -1;
++            const int n_nodes = ggml_graph_n_nodes(sg);
++            ggml_backend_dev_t sp_dev = ggml_backend_get_device(backend);
++            for (int j = 0; j < n_nodes; ++j) {
++                const ggml_tensor * node = ggml_graph_node(sg, j);
++                if (is_view_op(node->op)) continue;
++                has_nonview = true;
++                if (first_node.empty()) {
++                    first_node = node->name[0] ? format_str("%s:%s", node->name, ggml_op_name(node->op)) : ggml_op_name(node->op);
++                }
++                const bool node_aux = node_is_aux_write(node);
++                {
++                    const std::string opn = ggml_op_name(node->op);
++                    if (std::find(op_names.begin(), op_names.end(), opn) == op_names.end()) op_names.push_back(opn);
++                }
++                if (!node_aux && !is_pure_cross_device_op(node->op)) {
++                    if (!nonpure_nodes.empty()) nonpure_nodes += ';';
++                    const ggml_tensor * vs = node->view_src;
++                    nonpure_nodes += format_str("%s:%s(vs=%s)", node->name, ggml_op_name(node->op),
++                            vs ? (vs->name[0] ? vs->name : ggml_op_name(vs->op)) : "-");
++                }
++                if (node_aux) {
++                    aux_writes++;
++                } else {
++                    all_aux = false;
++                }
++                int il = parse_layer_suffix(node->name);
++                if (il < 0) {
++                    for (int k = 0; k < GGML_MAX_SRC && il < 0; ++k) {
++                        if (node->src[k] != nullptr) il = parse_layer_suffix(node->src[k]->name);
++                    }
++                }
++                if (!node_aux && il >= 0) {
++                    layer_min = layer_min < 0 ? il : std::min(layer_min, il);
++                    layer_max = layer_max < 0 ? il : std::max(layer_max, il);
++                }
++                if (!d.is_cpu && !node_aux) {
++                    const bool pure = is_pure_cross_device_op(node->op);
++                    const ggml_backend_dev_t owner =
++                            (il >= 0 && il < (int) lctx->model.hparams.n_layer_all) ? lctx->model.dev_layer(il) : nullptr;
++                    if (pure) {
++                        if (owner != nullptr && owner != sp_dev) has_cross_owner = true;
++                    } else {
++                        const bool state_write = node->op == GGML_OP_SET_ROWS || node->op == GGML_OP_CPY;
++                        if (!state_write) all_nonprimary_safe = false;
++                        const bool owner_ok = (owner == nullptr || owner == sp_dev);
++                        if (state_write && !owner_ok) {
++                            err = format_str("split %d backend=%s non-owner state write layer=%d owner=%s op=%s node=%s",
++                                    sid, ggml_backend_name(backend), il,
++                                    ggml_backend_dev_name(owner), ggml_op_name(node->op), node->name);
++                            return false;
++                        }
++                        if (!state_write && !owner_ok) {
++                            // A boundary activation op such as fused DSV4 HC pre may
++                            // legitimately run on the previous GPU (RSI_HCPRE_ANYDEV).
++                            // Aux writes to layer_inp_dev/h_nextn_dev are row-disjoint
++                            // and may also live on the output device.  Anything else
++                            // on a non-owner device remains a fail-closed stage error.
++                            err = format_str("split %d backend=%s non-owner compute layer=%d owner=%s op=%s node=%s",
++                                    sid, ggml_backend_name(backend), il,
++                                    owner ? ggml_backend_dev_name(owner) : "none",
++                                    ggml_op_name(node->op), node->name);
++                            return false;
++                        }
++                    }
++                }
++            }
++            if (!has_nonview) {
++                err = format_str("split %d without compute nodes", sid);
++                return false;
++            }
++            // Non-primary boundary splits may be either aux buffer writes or
++            // pure activation/math splits scheduled on the next GPU while their
++            // owner layer finishes on the previous GPU.  Keep them in the
++            // current stage (graph order preserved) rather than treating the
++            // next GPU as a new primary stage prematurely.
++            const bool boundary_pure = all_nonprimary_safe && has_cross_owner;
++            d.is_aux = all_aux || boundary_pure;
++            d.layer_min = layer_min;
++            d.layer_max = layer_max;
++            d.owner_ok = true;
++            descs.push_back(d);
++            std::string op_list;
++            for (const auto & opn : op_names) {
++                if (!op_list.empty()) op_list += ',';
++                op_list += opn;
++            }
++            split_tags.push_back(format_str("%d:%s:%s%s:%d-%d:%s:safe=%d,cross=%d,ops=%s,nonpure=%s",
++                    sid, ggml_backend_name(backend), d.is_cpu ? "C" : "G", d.is_aux ? "A" : "",
++                    layer_min, layer_max, first_node.c_str(), (int) all_nonprimary_safe, (int) has_cross_owner,
++                    op_list.c_str(), nonpure_nodes.c_str()));
++        }
++        if (out_aux_writes != nullptr) *out_aux_writes = aux_writes;
++        if (dump_splits && !dumped.exchange(true)) {
++            std::string all;
++            for (const auto & tag : split_tags) {
++                if (!all.empty()) all += ' ';
++                all += tag;
++            }
++            LLAMA_LOG_INFO("%s: WRENPIPE split_dump count=%d list=[%s]\n", __func__, n_splits, all.c_str());
++        }
++        std::string plan_err;
++        if (!wren_pipe::plan_stages(descs, n_backends, cpu_backend_id, out, plan_err)) {
++            err = plan_err;
++            if (log_each) {
++                std::string all;
++                for (const auto & tag : split_tags) {
++                    if (!all.empty()) all += ' ';
++                    all += tag;
++                }
++                LLAMA_LOG_INFO("%s: WRENPIPE stage_splits count=%d error=\"%s\" list=[%s]\n",
++                        __func__, n_splits, plan_err.c_str(), all.c_str());
++            }
++            return false;
++        }
++        return true;
++    }
++
++    bool build_reserve_graph(PipeSlot & /*slot*/, llm_graph_result * res, ggml_backend_sched_t sched,
++                             const llama_memory_context_i * mctx_full, uint32_t n_out, std::string & err) {
++        llama_batch_allocr ba(lctx->model.hparams.n_pos_per_embd());
++        llama_ubatch ub = ba.ubatch_reserve(24, 1);
++        if (!ub.data) {
++            err = "failed to create reserve ubatch";
++            return false;
++        }
++        auto & d = *ub.data;
++        const uint32_t n_pos = lctx->model.hparams.n_pos_per_embd();
++        for (uint32_t i = 0; i < 24; ++i) {
++            d.token[i]  = (llama_token) i;
++            d.output[i] = 0;
++            d.n_seq_id[i] = 1;
++            d.seq_id[i] = &d.seq_id_unq[0];
++            for (uint32_t j = 0; j < n_pos; ++j) {
++                d.pos[(size_t) j * 24 + i] = (llama_pos) i;
++            }
++        }
++        if (d.seq_id_unq.empty()) d.seq_id_unq.push_back(0);
++        d.seq_id_unq[0] = 0;
++        d.batch_idxs.resize(24);
++        for (int32_t i = 0; i < 24; ++i) d.batch_idxs[(size_t) i] = i;
++        res->reset();
++        ggml_backend_sched_reset(sched);
++        const int saved_n_outputs = lctx->n_outputs;
++        lctx->n_outputs = (int) n_out;
++        ggml_cgraph * gf = lctx->build_graph_for_sched(res, ub, mctx_full, sched);
++        lctx->n_outputs = saved_n_outputs;
++        if (!gf) {
++            err = "reserve graph build failed";
++            return false;
++        }
++        if (!ggml_backend_sched_reserve(sched, gf)) {
++            err = "reserve compute buffers failed";
++            return false;
++        }
++        return true;
++    }
++
++    bool ensure_pool(std::string & err) {
++        if (pool_ready) return true;
++
++        auto fail = [&](GateId id, const std::string & msg, const char * where) -> bool {
++            err = msg;
++            hit_gate(id, format_str("gate=%s detail=\"%s\"", where, msg.c_str()));
++            return false;
++        };
++
++        if (lctx->model.no_alloc()) {
++            return fail(G_POOL_NO_ALLOC, "model.no_alloc", "ensure_pool");
++        }
++        if (lctx->cparams.cb_eval != nullptr) {
++            return fail(G_POOL_EVAL_CB, "eval callback active", "ensure_pool");
++        }
++        n_backends = (int) lctx->backend_ptrs.size();
++        if (n_backends <= 0 || n_backends > 32) {
++            return fail(G_POOL_BACKENDS, format_str("unexpected backend count=%d", n_backends), "ensure_pool");
++        }
++        cpu_backend_id = -1;
++        for (int b = 0; b < n_backends; ++b) {
++            ggml_backend_dev_t dev = ggml_backend_get_device(lctx->backend_ptrs[b]);
++            auto type = ggml_backend_dev_type(dev);
++            if (type == GGML_BACKEND_DEVICE_TYPE_CPU) {
++                cpu_backend_id = b;
++            } else if (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU) {
++                return fail(G_POOL_BACKENDS, format_str("non-GPU/CPU backend=%s", ggml_backend_dev_name(dev)), "ensure_pool");
++            }
++        }
++        if (cpu_backend_id < 0) {
++            return fail(G_POOL_CPU, "no CPU backend", "ensure_pool");
++        }
++
++        // Memory headroom check before allocating any slot buffer.  The main
++        // scheduler's reserve buffer size is an upper bound for the same
++        // 24-token graph shape; require a safety margin on every GPU.
++        const char * margin_env = getenv("WREN_PREFILL_PIPE_SAFETY_MIB");
++        const size_t safety = (size_t) (margin_env ? std::max(0, atoi(margin_env)) : 512) << 20;
++        for (int b = 0; b < n_backends; ++b) {
++            ggml_backend_dev_t dev = ggml_backend_get_device(lctx->backend_ptrs[b]);
++            auto type = ggml_backend_dev_type(dev);
++            if (type == GGML_BACKEND_DEVICE_TYPE_CPU) continue;
++            size_t per = lctx->backend_buf_exp_size[b];
++            if (per == 0) {
++                return fail(G_POOL_MEM, format_str("missing main compute buffer size backend=%s b=%d",
++                        ggml_backend_dev_name(dev), b), "ensure_pool");
++            }
++            const size_t need = per * (size_t) cfg.slots;
++            size_t free_b = 0, total_b = 0;
++            ggml_backend_dev_memory(dev, &free_b, &total_b);
++            if (free_b < need + safety) {
++                if (!warned_no_mem) {
++                    LLAMA_LOG_WARN("%s: WRENPIPE disabled: %s free=%zu MiB need=%zu MiB safety=%zu MiB slots=%d\n",
++                            __func__, ggml_backend_dev_name(dev), free_b >> 20, need >> 20, safety >> 20, cfg.slots);
++                    warned_no_mem = true;
++                }
++                return fail(G_POOL_MEM, format_str("insufficient GPU memory headroom backend=%s free=%zuMiB need=%zuMiB safety=%zuMiB slots=%d",
++                        ggml_backend_dev_name(dev), free_b >> 20, need >> 20, safety >> 20, cfg.slots), "ensure_pool");
++            }
++        }
++
++        n_slots = cfg.slots;
++        backend_mutex.clear();
++        for (int b = 0; b < n_backends; ++b) {
++            backend_mutex.emplace_back(std::make_unique<std::mutex>());
++        }
++
++        llama_memory_context_ptr mctx_full = lctx->memory ? lctx->memory->init_full() : nullptr;
++        if (!mctx_full || mctx_full->get_status() != LLAMA_MEMORY_STATUS_SUCCESS) {
++            release_pool();
++            return fail(G_POOL_MEM_INIT, "memory init_full failed", "ensure_pool");
++        }
++        const uint32_t n_out = std::min<uint32_t>(24u, std::max<uint32_t>(1u, lctx->cparams.n_outputs_max));
++        const size_t expected_layer_inp = lctx->layer_inp_dev != nullptr ? layer_inp_enabled_count() : 0;
++
++        bool ok = true;
++        slots.clear();
++        for (int s = 0; s < n_slots && ok; ++s) {
++            auto slot = std::make_unique<PipeSlot>();
++            slot->lctx = lctx;
++            slot->copy_user.lctx = lctx;
++            slot->copy_user.state = &slot->copy_experts;
++            slot->sched.reset(ggml_backend_sched_new(
++                    lctx->backend_ptrs.data(), lctx->backend_buft.data(), lctx->backend_ptrs.size(),
++                    lctx->graph_max_nodes(), false, lctx->cparams.op_offload));
++            if (!slot->sched) {
++                err = format_str("slot=%d scheduler allocation failed", s);
++                hit_gate(G_POOL_SCHED, err);
++                ok = false;
++                break;
++            }
++            ggml_backend_sched_set_copy_callback(slot->sched.get(), llama_context::sched_copy_experts_slot, &slot->copy_user);
++            ggml_backend_sched_set_realloc_callback(slot->sched.get(), llama_context::sched_graph_realloc, lctx);
++            ggml_backend_sched_set_no_peer_copy(slot->sched.get(), true);
++            ggml_backend_sched_enable_staged_async(slot->sched.get(), true);
++            slot->res = std::make_unique<llm_graph_result>(lctx->graph_max_nodes());
++            if (!build_reserve_graph(*slot, slot->res.get(), slot->sched.get(), mctx_full.get(), n_out, err)) {
++                hit_gate(G_POOL_RESERVE, format_str("slot=%d detail=\"%s\"", s, err.c_str()));
++                ok = false;
++                break;
++            }
++            std::vector<wren_pipe::StageSpan> plan;
++            int aux_writes = 0;
++            std::string aerr;
++            if (!analyze_stages(slot->sched.get(), plan, aerr, &aux_writes)) {
++                err = format_str("slot=%d %s", s, aerr.c_str());
++                hit_gate(G_POOL_ANALYZE, format_str("detail=\"%s\"", err.c_str()));
++                ok = false;
++                break;
++            }
++            if (aux_writes < (int) expected_layer_inp) {
++                err = format_str("slot=%d layer_inp aux writes missing expected=%zu got=%d",
++                        s, expected_layer_inp, aux_writes);
++                hit_gate(G_POOL_LAYER_INP, err);
++                ok = false;
++                break;
++            }
++            if (s == 0) {
++                n_stages = (int) plan.size();
++                stage_primary.clear();
++                for (const auto & st : plan) stage_primary.push_back(st.primary_backend_id);
++            } else {
++                if ((int) plan.size() != n_stages) {
++                    err = format_str("slot reserve stage count differs s=%d got=%zu expected=%d", s, plan.size(), n_stages);
++                    hit_gate(G_POOL_STAGE_MISMATCH, err);
++                    ok = false;
++                    break;
++                }
++                for (int i = 0; i < n_stages; ++i) {
++                    if (plan[i].primary_backend_id != stage_primary[i]) {
++                        err = format_str("slot reserve stage order differs s=%d stage=%d got=%d expected=%d",
++                                s, i, plan[i].primary_backend_id, stage_primary[i]);
++                        hit_gate(G_POOL_STAGE_MISMATCH, err);
++                        ok = false;
++                        break;
++                    }
++                }
++                if (!ok) break;
++            }
++            slots.push_back(std::move(slot));
++        }
++        if (!ok) {
++            release_pool();
++            return false;
++        }
++
++        // Create per-slot/stage/backend events for GPU backends.
++        events.resize((size_t) n_slots);
++        for (int s = 0; s < n_slots; ++s) {
++            events[s].resize((size_t) n_stages);
++            for (int st = 0; st < n_stages; ++st) {
++                events[s][st].assign((size_t) n_backends, nullptr);
++                for (int b = 0; b < n_backends; ++b) {
++                    if (b == cpu_backend_id) continue;
++                    ggml_backend_dev_t dev = ggml_backend_get_device(lctx->backend_ptrs[b]);
++                    auto type = ggml_backend_dev_type(dev);
++                    if (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
++                    ggml_backend_event_t ev = ggml_backend_event_new(dev);
++                    if (!ev) {
++                        release_pool();
++                        return fail(G_POOL_EVENTS, format_str("failed to create stage event s=%d st=%d b=%d", s, st, b), "ensure_pool");
++                    }
++                    events[s][st][b] = ev;
++                }
++            }
++        }
++
++        pool_ready = true;
++        LLAMA_LOG_INFO("%s: WRENPIPE pool ready: slots=%d stages=%d backends=%d stage_primary=[",
++                __func__, n_slots, n_stages, n_backends);
++        for (size_t i = 0; i < stage_primary.size(); ++i) {
++            LLAMA_LOG_INFO("%s%s", i ? "," : "", ggml_backend_name(lctx->backend_ptrs[stage_primary[i]]));
++        }
++        LLAMA_LOG_INFO("]\n");
++        log_counters("pool_ready");
++        return true;
++    }
++
++    // ---------------------------------------------------------------------
++    // eligibility
++    // ---------------------------------------------------------------------
++
++    bool eligible_ubatch(const llama_ubatch & ub, llama_seq_id & seq_out,
++                         llama_pos & pos_min, llama_pos & pos_max,
++                         GateId & fail, std::string & why) const {
++        auto bad = [&](GateId id, const std::string & detail) {
++            fail = id;
++            why = detail;
++            return false;
++        };
++        // R22 has per-host-thread persistent CUDA replicas for 2..4 columns.
++        // Runner workers live only for one prefill. Leave this short suffix
++        // to process_ubatch on the persistent decode thread, which reuses them.
++        if (ub.n_tokens >= 2 && ub.n_tokens <= 4) {
++            return bad(G_UB_SHAPE, format_str("R22 persistent tail tokens=%u", (unsigned) ub.n_tokens));
++        }
++        if (ub.n_tokens < 1 || ub.n_tokens > 24 || ub.n_seq_tokens != ub.n_tokens || ub.n_seqs != 1 || ub.n_seqs_unq != 1) {
++            return bad(G_UB_SHAPE, format_str("nt=%u nst=%u ns=%u nsu=%u",
++                    ub.n_tokens, ub.n_seq_tokens, ub.n_seqs, ub.n_seqs_unq));
++        }
++        if (!ub.equal_seqs()) {
++            return bad(G_UB_SEQS, "equal_seqs=0");
++        }
++        if (ub.is_mixed()) {
++            return bad(G_UB_MIXED, "mixed=1");
++        }
++        if (ub.token == nullptr || ub.embd != nullptr || ub.embd_state != nullptr || ub.embd_row != nullptr) {
++            return bad(G_UB_EMBD, format_str("token=%d embd=%d state=%d row=%d",
++                    ub.token != nullptr, ub.embd != nullptr, ub.embd_state != nullptr, ub.embd_row != nullptr));
++        }
++        if (ub.span != nullptr || ub.span_type != nullptr || ub.attn_scope != nullptr) {
++            return bad(G_UB_SPAN, format_str("span=%d span_type=%d attn_scope=%d",
++                    ub.span != nullptr, ub.span_type != nullptr, ub.attn_scope != nullptr));
++        }
++        if (ub.data == nullptr || ub.data->batch_idxs.size() != ub.n_tokens) {
++            return bad(G_UB_BATCH_IDXS, format_str("batch_idxs=%zu nt=%u",
++                    ub.data ? ub.data->batch_idxs.size() : 0, ub.n_tokens));
++        }
++        for (size_t i = 0; i < ub.data->batch_idxs.size(); ++i) {
++            const int32_t bi = ub.data->batch_idxs[i];
++            if (bi < 0 || (uint32_t) bi >= lctx->cparams.n_batch) {
++                return bad(G_UB_BATCH_IDXS, format_str("batch_idxs[%zu]=%d n_batch=%u",
++                        i, bi, lctx->cparams.n_batch));
++            }
++        }
++        if (ub.n_pos != lctx->model.hparams.n_pos_per_embd()) {
++            return bad(G_UB_NPOS, format_str("n_pos=%u expected=%u",
++                    ub.n_pos, lctx->model.hparams.n_pos_per_embd()));
++        }
++        if (ub.seq_id == nullptr || ub.n_seq_id == nullptr || ub.output == nullptr ||
++                ub.pos == nullptr || ub.seq_id_unq == nullptr) {
++            return bad(G_UB_PTRS, "null ubatch pointer");
++        }
++        const llama_seq_id seq = ub.seq_id_unq[0];
++        if (seq < 0 || (uint32_t) seq >= lctx->cparams.n_seq_max) {
++            return bad(G_UB_SEQ_RANGE, format_str("seq=%d n_seq_max=%u", seq, lctx->cparams.n_seq_max));
++        }
++        seq_out = seq;
++        pos_min = std::numeric_limits<llama_pos>::max();
++        pos_max = std::numeric_limits<llama_pos>::min();
++        for (uint32_t i = 0; i < ub.n_tokens; ++i) {
++            if (ub.output[i] != 0) {
++                return bad(G_UB_OUTPUT, format_str("sparse_output index=%u value=%d (kept on serial tail)",
++                        i, (int) ub.output[i]));
++            }
++            if (ub.n_seq_id[i] != 1 || ub.seq_id[i] == nullptr || ub.seq_id[i][0] != seq) {
++                return bad(G_UB_SEQ_ID, format_str("index=%u n_seq_id=%d seq=%d expected=%d",
++                        i, ub.n_seq_id[i], ub.seq_id[i] ? ub.seq_id[i][0] : -999, seq));
++            }
++            if (i > 0 && ub.pos[i] != ub.pos[i - 1] + 1) {
++                return bad(G_UB_POS, format_str("index=%u pos=%d prev=%d",
++                        i, ub.pos[i], ub.pos[i - 1]));
++            }
++            pos_min = std::min(pos_min, ub.pos[i]);
++            pos_max = std::max(pos_max, ub.pos[i]);
++        }
++        return true;
++    }
++
++    // ---------------------------------------------------------------------
++    // pipeline hooks
++    // ---------------------------------------------------------------------
++
++    static void backend_locks_cb(const int * backend_ids, int n_backends, bool lock, void * user_data) {
++        auto * self = static_cast<llama_prefill_pipeline_state *>(user_data);
++        if (lock) {
++            for (int i = 0; i < n_backends; ++i) {
++                const int b = backend_ids[i];
++                if (b >= 0 && b < (int) self->backend_mutex.size()) {
++                    const int64_t wt0 = ggml_time_us();
++                    self->backend_mutex[b]->lock();
++                    const long long wdt = ggml_time_us() - wt0;
++                    self->lock_wait_us.fetch_add(wdt, std::memory_order_relaxed);
++                    if (b < 8) self->lock_wait_by_backend[b].fetch_add(wdt, std::memory_order_relaxed);
++                }
++            }
++        } else {
++            for (int i = n_backends - 1; i >= 0; --i) {
++                const int b = backend_ids[i];
++                if (b >= 0 && b < (int) self->backend_mutex.size()) self->backend_mutex[b]->unlock();
++            }
++        }
++    }
++
++    struct CancelCtx {
++        llama_prefill_pipeline_state * self = nullptr;
++        const std::atomic<bool> * cancel = nullptr;
++    };
++
++    static bool cancel_cb(void * user_data) {
++        auto * c = static_cast<CancelCtx *>(user_data);
++        if (c->cancel && c->cancel->load(std::memory_order_acquire)) return true;
++        if (c->self->lctx->abort_callback && c->self->lctx->abort_callback(c->self->lctx->abort_callback_data)) {
++            return true;
++        }
++        return false;
++    }
++
++    bool prepare_job(int job, int slot_idx, std::string & err) override {
++        const int64_t trace_t0 = ggml_time_us();
++        auto trace_prep = [&]() {
++            if (log_each && job < 6) {
++                const int64_t now = ggml_time_us();
++                LLAMA_LOG_INFO("%s: WRENPIPE prep_trace job=%d slot=%d start_us=%lld end_us=%lld dur_us=%lld\n",
++                        __func__, job, slot_idx, (long long) (trace_t0 - t_origin_us),
++                        (long long) (now - t_origin_us), (long long) (now - trace_t0));
++            }
++        };
++        prepare_error_code = -3;
++        last_error.clear();
++        auto fail = [&](const std::string & msg) -> bool {
++            err = msg;
++            last_error = msg;
++            hit_gate(G_PREPARE_FAIL, format_str("slot=%d detail=\"%s\"", slot_idx, msg.c_str()));
++            return false;
++        };
++        if (slot_idx < 0 || slot_idx >= (int) slots.size()) {
++            return fail("slot index out of range");
++        }
++        PipeSlot & slot = *slots[slot_idx];
++        if (run_parent == nullptr || job < 0 || (uint32_t) job >= run_len) {
++            return fail("job out of range");
++        }
++        slot.job = job;
++        slot.stages.clear();
++        slot.prev_backend_id = -1;
++        slot.copy_experts.reset();
++        slot.res->reset();
++        ggml_backend_sched_reset(slot.sched.get());
++        ggml_backend_sched_set_eval_callback(slot.sched.get(), lctx->cparams.cb_eval, lctx->cparams.cb_eval_user_data);
++
++        slot.slice = run_parent->slice((size_t) job);
++        if (!slot.slice) {
++            return fail("failed to slice DSV4 memory context");
++        }
++        if (!slot.slice->apply()) {
++            return fail("memory apply failed");
++        }
++        const llama_ubatch & ub = slot.slice->get_ubatch();
++        if (ub.n_tokens > 0 && ub.seq_id && ub.seq_id[0] && ub.pos) {
++            const llama_seq_id seq = ub.seq_id[0][0];
++            llama_pos pmin = ub.pos[0];
++            for (uint32_t i = 1; i < ub.n_tokens; ++i) pmin = std::min(pmin, ub.pos[i]);
++            bool found = false;
++            for (auto & r : rollback) {
++                if (r.first == seq) {
++                    r.second = std::min(r.second, pmin);
++                    found = true;
++                    break;
++                }
++            }
++            if (!found) rollback.emplace_back(seq, pmin);
++        }
++
++        if (lctx->cparams.ctx_other && lctx->cparams.ctx_other != lctx && ub.token && ub.n_tokens >= 1 &&
++                ub.seq_id && ub.seq_id[0] && ub.seq_id[0][0] >= 0) {
++            rsi_prefetch_engram_anchor(lctx, ub.token[0], ub.pos[0], ub.seq_id[0][0]);
++        }
++
++        const int saved_n_outputs = lctx->n_outputs;
++        lctx->n_outputs = 0;
++        ggml_cgraph * gf = lctx->build_graph_for_sched(slot.res.get(), ub, slot.slice.get(), slot.sched.get());
++        lctx->n_outputs = saved_n_outputs;
++        if (!gf) {
++            prepare_error_code = -3;
++            return fail("graph build failed");
++        }
++        if (!ggml_backend_sched_alloc_graph(slot.sched.get(), gf)) {
++            prepare_error_code = -2;
++            return fail("graph allocation failed");
++        }
++        int aux_writes = 0;
++        std::string aerr;
++        if (!analyze_stages(slot.sched.get(), slot.stages, aerr, &aux_writes)) {
++            prepare_error_code = -3;
++            return fail("stage analyze failed job=" + std::to_string(job) + " " + aerr);
++        }
++        const size_t expected_layer_inp = lctx->layer_inp_dev != nullptr ? layer_inp_enabled_count() : 0;
++        if (aux_writes < (int) expected_layer_inp) {
++            prepare_error_code = -3;
++            return fail(format_str("job=%d layer_inp aux writes missing expected=%zu got=%d",
++                    job, expected_layer_inp, aux_writes));
++        }
++        if ((int) slot.stages.size() != n_stages) {
++            prepare_error_code = -3;
++            return fail(format_str("job=%d stage count changed between reserve and job got=%zu expected=%d",
++                    job, slot.stages.size(), n_stages));
++        }
++        for (int i = 0; i < n_stages; ++i) {
++            if (slot.stages[i].primary_backend_id != stage_primary[i]) {
++                prepare_error_code = -3;
++                return fail(format_str("job=%d stage primary order changed stage=%d got=%d expected=%d",
++                        job, i, slot.stages[i].primary_backend_id, stage_primary[i]));
++            }
++        }
++        slot.res->set_inputs(&ub);
++        trace_prep();
++        return true;
++    }
++
++    int execute_stage(int job, int slot_idx, int stage, const std::atomic<bool> & cancel) override {
++        const int64_t trace_t0 = ggml_time_us();
++        const long long trace_lock0 = lock_wait_us.load(std::memory_order_relaxed);
++        long long trace_prewait = 0;
++        auto trace_stage = [&]() {
++            if (log_each && job < 12) {
++                const int64_t now = ggml_time_us();
++                LLAMA_LOG_INFO("%s: WRENPIPE stage_trace job=%d slot=%d stage=%d start_us=%lld end_us=%lld dur_us=%lld prewait_us=%lld lockwait_us=%lld\n",
++                        __func__, job, slot_idx, stage, (long long) (trace_t0 - t_origin_us),
++                        (long long) (now - t_origin_us), (long long) (now - trace_t0),
++                        trace_prewait, (long long) (lock_wait_us.load(std::memory_order_relaxed) - trace_lock0));
++            }
++        };
++        if (slot_idx < 0 || slot_idx >= (int) slots.size()) return -1;
++        PipeSlot & slot = *slots[slot_idx];
++        if (slot.job != job || stage < 0 || stage >= (int) slot.stages.size()) return -1;
++        const wren_pipe::StageSpan & range = slot.stages[stage];
++
++        if (stage > 0) {
++            const int64_t pw0 = ggml_time_us();
++            const uint32_t prev_mask = slot.stages[stage - 1].used_backend_mask;
++            for (int b = 0; b < n_backends; ++b) {
++                if (b == cpu_backend_id) continue;
++                if ((prev_mask & (1u << b)) == 0) continue;
++                ggml_backend_event_t ev = events[slot_idx][stage - 1][b];
++                if (ev == nullptr) return -1;
++                ggml_backend_event_synchronize(ev);
++            }
++            trace_prewait = ggml_time_us() - pw0;
++        }
++
++        const uint32_t trusted_mask = stage > 0 ? slot.stages[stage - 1].used_backend_mask : 0u;
++        uint32_t produced_mask = 0;
++        CancelCtx cc;
++        cc.self = this;
++        cc.cancel = &cancel;
++        enum ggml_status status = ggml_backend_sched_compute_splits_range(
++                slot.sched.get(),
++                range.split_begin,
++                range.split_end,
++                &slot.prev_backend_id,
++                trusted_mask,
++                &produced_mask,
++                true,
++                &llama_prefill_pipeline_state::backend_locks_cb,
++                this,
++                &llama_prefill_pipeline_state::cancel_cb,
++                &cc);
++        if (status != GGML_STATUS_SUCCESS) {
++            trace_stage();
++            return (int) status;
++        }
++
++        // Record a completion event on every GPU backend touched by this
++        // stage (primary plus auxiliary layer-input writes).
++        for (int b = 0; b < n_backends; ++b) {
++            if (b == cpu_backend_id) continue;
++            if ((range.used_backend_mask & (1u << b)) == 0) continue;
++            ggml_backend_event_t ev = events[slot_idx][stage][b];
++            if (ev == nullptr) return -1;
++            if (b >= 0 && b < (int) backend_mutex.size()) backend_mutex[b]->lock();
++            ggml_backend_event_record(ev, lctx->backend_ptrs[b]);
++            if (b >= 0 && b < (int) backend_mutex.size()) backend_mutex[b]->unlock();
++        }
++        trace_stage();
++        return 0;
++    }
++
++    void complete_job(int job, int slot_idx) override {
++        (void) job;
++        if (slot_idx < 0 || slot_idx >= (int) slots.size()) return;
++        PipeSlot & slot = *slots[slot_idx];
++        // Free the slot only after all of its queued GPU work has retired.
++        // Wait on this job's own stage completion events rather than on the
++        // backend streams, which may also carry the next job's work.
++        for (size_t st = 0; st < slot.stages.size(); ++st) {
++            const uint32_t mask = slot.stages[st].used_backend_mask;
++            for (int b = 0; b < n_backends; ++b) {
++                if (b == cpu_backend_id) continue;
++                if ((mask & (1u << b)) == 0) continue;
++                ggml_backend_event_t ev = events[slot_idx][st][b];
++                if (ev) ggml_backend_event_synchronize(ev);
++            }
++        }
++    }
++
++    int prepare_failed_code() const override {
++        return prepare_error_code;
++    }
++
++    bool abort_requested() override {
++        if (lctx->abort_callback && lctx->abort_callback(lctx->abort_callback_data)) return true;
++        return false;
++    }
++
++    // ---------------------------------------------------------------------
++    // per-decode entry point
++    // ---------------------------------------------------------------------
++
++    void drain_and_rollback() {
++        for (auto & s : slots) {
++            if (s && s->sched) ggml_backend_sched_synchronize(s->sched.get());
++        }
++        if (lctx->sched) {
++            ggml_backend_sched_synchronize(lctx->sched.get());
++        } else {
++            for (auto & b : lctx->backend_ptrs) ggml_backend_synchronize(b);
++        }
++        for (const auto & [seq, pos_min] : rollback) {
++            bool ok = lctx->memory->seq_rm(seq, pos_min, -1);
++            if (!ok) {
++                LLAMA_LOG_WARN("%s: WRENPIPE rollback range rejected for seq=%d pos=%d, clearing sequence\n",
++                        __func__, (int) seq, (int) pos_min);
++                lctx->memory->seq_rm(seq, -1, -1);
++            }
++        }
++        rollback.clear();
++    }
++
++    int run(llama_kv_cache_dsv4_context * parent, const wren_pipe::Config & in_cfg, uint32_t & n_pipelined) {
++        n_pipelined = 0;
++        cfg = in_cfg;
++        if (!cfg.enabled) return 0;
++        n_calls.fetch_add(1, std::memory_order_relaxed);
++        last_error.clear();
++
++        // Static eligibility (fail closed to serial; no mutation).  Each gate
++        // records a counter and a concise reason marker when logging is enabled.
++        if (lctx->model.arch != LLM_ARCH_DEEPSEEK41) {
++            return skip_run(G_ARCH, format_str("arch=%d expected=%d", (int) lctx->model.arch, (int) LLM_ARCH_DEEPSEEK41));
++        }
++        if (lctx->cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT) {
++            return skip_run(G_CTX_TYPE, format_str("ctx_type=%d expected=%d",
++                    (int) lctx->cparams.ctx_type, (int) LLAMA_CONTEXT_TYPE_DEFAULT));
++        }
++        if (!lctx->cparams.causal_attn) {
++            return skip_run(G_CAUSAL, "causal_attn=0");
++        }
++        if (lctx->cparams.n_ubatch != 24) {
++            return skip_run(G_UBATCH, format_str("n_ubatch=%u expected=24", lctx->cparams.n_ubatch));
++        }
++        if (!lctx->moe_cache || lctx->cparams.moe_cache_size == 0) {
++            return skip_run(G_MOE_CACHE, format_str("moe_cache=%d size=%u",
++                    lctx->moe_cache != nullptr, lctx->cparams.moe_cache_size));
++        }
++        if (lctx->model.split_mode() != LLAMA_SPLIT_MODE_LAYER) {
++            return skip_run(G_SPLIT_MODE, format_str("split_mode=%d expected=%d",
++                    (int) lctx->model.split_mode(), (int) LLAMA_SPLIT_MODE_LAYER));
++        }
++        if (!lctx->loras->empty()) {
++            return skip_run(G_LORA, format_str("loras=%zu", lctx->loras->size()));
++        }
++        if (lctx->cvec && !lctx->cvec->empty()) {
++            return skip_run(G_CVEC, "cvec=nonempty");
++        }
++        if (lctx->cparams.embeddings || lctx->cparams.embeddings_nextn) {
++            return skip_run(G_EMBEDDINGS, format_str("embeddings=%d nextn=%d",
++                    (int) lctx->cparams.embeddings, (int) lctx->cparams.embeddings_nextn));
++        }
++        if (!lctx->sampling.samplers.empty()) {
++            return skip_run(G_SAMPLERS, format_str("samplers=%zu", lctx->sampling.samplers.size()));
++        }
++        if (lctx->cparams.cb_eval != nullptr) {
++            return skip_run(G_EVAL_CB, "cb_eval=active");
++        }
++        const size_t layer_inp_n = layer_inp_enabled_count();
++        if (layer_inp_n > 0 && !lctx->cparams.embeddings_layer_inp_dev) {
++            return skip_run(G_LAYER_INP_HOST, format_str("layers=%zu layer_inp_dev=0 (host extraction not supported)",
++                    layer_inp_n));
++        }
++        if (layer_inp_n > 0 && lctx->layer_inp_dev == nullptr) {
++            return skip_run(G_LAYER_INP_MISSING, format_str("layers=%zu layer_inp_dev=null", layer_inp_n));
++        }
++
++        const size_t total_ub = parent->n_ubatches();
++        if (total_ub < 2) {
++            return skip_run(G_UB_COUNT, format_str("total_ub=%zu min=2", total_ub));
++        }
++
++        llama_seq_id run_seq = -1;
++        llama_pos prev_max = std::numeric_limits<llama_pos>::min();
++        uint32_t eligible = 0;
++        while (eligible < total_ub) {
++            const llama_ubatch & ub = parent->get_ubatch_at(eligible);
++            llama_seq_id seq = -1;
++            llama_pos pmin = 0, pmax = 0;
++            GateId fail = G_UB_SHAPE;
++            std::string why;
++            if (!eligible_ubatch(ub, seq, pmin, pmax, fail, why)) {
++                if (eligible == 0) {
++                    return skip_run(fail, format_str("ub=0 detail=\"%s\"", why.c_str()));
++                }
++                hit_gate(fail, format_str("ub=%u stopping_prefix detail=\"%s\"", eligible, why.c_str()));
++                break;
++            }
++            if (eligible > 0) {
++                if (seq != run_seq) {
++                    hit_gate(G_RUN_SEQ, format_str("ub=%u seq=%d prev_seq=%d", eligible, seq, run_seq));
++                    break;
++                }
++                if (pmin != prev_max + 1) {
++                    hit_gate(G_RUN_POS, format_str("ub=%u pmin=%d expected=%d", eligible, pmin, prev_max + 1));
++                    break;
++                }
++            }
++            run_seq = seq;
++            prev_max = pmax;
++            eligible++;
++        }
++        if (eligible < 2) {
++            return skip_run(G_RUN_SHORT, format_str("eligible=%u total_ub=%zu min=2", eligible, total_ub));
++        }
++
++        std::string err;
++        if (!ensure_pool(err)) {
++            n_fallbacks.fetch_add(1, std::memory_order_relaxed);
++            if (log_each) {
++                LLAMA_LOG_INFO("%s: WRENPIPE serial fallback: %s\n", __func__, err.c_str());
++            }
++            log_counters("fallback");
++            return 0;
++        }
++
++        run_parent = parent;
++        run_len = eligible;
++        rollback.clear();
++        runs++;
++        for (auto & x : lock_wait_by_backend) x.store(0, std::memory_order_relaxed);
++        const int64_t t0 = ggml_time_us();
++
++        // Set batch-mode thread counts on all backends before workers start.
++        {
++            auto * reg = lctx->backend_cpu ? ggml_backend_dev_backend_reg(ggml_backend_get_device(lctx->backend_cpu)) : nullptr;
++            auto * set_tp = reg ? (decltype(ggml_backend_cpu_set_threadpool) *) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_threadpool") : nullptr;
++            if (set_tp && lctx->backend_cpu) {
++                set_tp(lctx->backend_cpu, lctx->threadpool_batch ? lctx->threadpool_batch : lctx->threadpool);
++            }
++            for (const auto & fn : lctx->set_n_threads_fns) {
++                fn.second(fn.first, lctx->cparams.n_threads_batch);
++            }
++        }
++
++        for (auto & s : slots) {
++            s->job = -1;
++            s->stages.clear();
++            s->prev_backend_id = -1;
++        }
++
++        wren_pipe::Runner runner(n_slots, n_stages, this);
++        wren_pipe::RunResult rr = runner.run((int) eligible);
++        const int64_t dt = ggml_time_us() - t0;
++
++        run_parent = nullptr;
++        const bool ok = !rr.cancelled && rr.error_code == 0 && rr.n_completed == (int) eligible;
++        if (!ok) {
++            errors++;
++            n_failed.fetch_add(1, std::memory_order_relaxed);
++            drain_and_rollback();
++            if (rr.first_failed_stage < 0) {
++                if (last_error.empty()) {
++                    hit_gate(G_PREPARE_FAIL, format_str("job=%d stage=%d code=%d completed=%d/%u",
++                            rr.first_failed_job, rr.first_failed_stage, rr.error_code, rr.n_completed, eligible));
++                }
++            } else {
++                hit_gate(G_EXEC_FAIL, format_str("job=%d stage=%d code=%d completed=%d/%u aborted=%d",
++                        rr.first_failed_job, rr.first_failed_stage, rr.error_code,
++                        rr.n_completed, eligible, (int) rr.aborted));
++            }
++            if (log_each || errors <= 4) {
++                LLAMA_LOG_WARN("%s: WRENPIPE failed job=%d stage=%d code=%d completed=%d/%u aborted=%d; drained and rolled back\n",
++                        __func__, rr.first_failed_job, rr.first_failed_stage, rr.error_code,
++                        rr.n_completed, eligible, (int) rr.aborted);
++            }
++            log_counters("failed");
++            if (rr.aborted) return 2;
++            if (rr.error_code == -2) return -2;
++            return -3;
++        }
++
++        parent->seek(eligible);
++        n_pipelined = eligible;
++        runs_ok++;
++        n_ok.fetch_add(1, std::memory_order_relaxed);
++        if (log_each) {
++            LLAMA_LOG_INFO("%s: WRENPIPE ok ubatches=%u slots=%d stages=%d wall_ms=%.3f\n",
++                    __func__, eligible, n_slots, n_stages, dt / 1000.0);
++            LLAMA_LOG_INFO("%s: WRENPIPE lockwait_b us=[%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld]\n",
++                    __func__, (long long) lock_wait_by_backend[0].load(), (long long) lock_wait_by_backend[1].load(),
++                    (long long) lock_wait_by_backend[2].load(), (long long) lock_wait_by_backend[3].load(),
++                    (long long) lock_wait_by_backend[4].load(), (long long) lock_wait_by_backend[5].load(),
++                    (long long) lock_wait_by_backend[6].load(), (long long) lock_wait_by_backend[7].load());
++            const long long ok_n = n_ok.load(std::memory_order_relaxed);
++            if (ok_n == 1 || (ok_n % 64) == 0) {
++                log_counters("ok");
++            }
++        }
++        return 0;
++    }
++};
++
++namespace {
++std::mutex g_states_mutex;
++std::unordered_map<llama_context *, std::unique_ptr<llama_prefill_pipeline_state>> g_states;
++
++llama_prefill_pipeline_state * get_state(llama_context * ctx) {
++    std::lock_guard<std::mutex> lk(g_states_mutex);
++    auto it = g_states.find(ctx);
++    if (it == g_states.end()) {
++        auto st = std::make_unique<llama_prefill_pipeline_state>(ctx);
++        auto * raw = st.get();
++        g_states.emplace(ctx, std::move(st));
++        return raw;
++    }
++    return it->second.get();
++}
++} // namespace
++
++int llama_context::decode_prefill_pipeline(llama_memory_context_i * mctx_i, uint32_t & n_pipelined) {
++    n_pipelined = 0;
++    std::string reason;
++    wren_pipe::Config cfg = wren_pipe::Config::from_env(&reason);
++    if (!cfg.enabled) {
++        if (!reason.empty()) {
++            static std::once_flag once;
++            std::call_once(once, [&]() {
++                LLAMA_LOG_WARN("%s: %s; prefill pipeline disabled\n", __func__, reason.c_str());
++                if (log_env_enabled()) {
++                    LLAMA_LOG_INFO("%s: WRENPIPE gate reason=%s count=1 detail=\"%s\"\n",
++                            __func__, kGateNames[G_CONFIG], reason.c_str());
++                }
++            });
++        }
++        return 0;
++    }
++    auto * parent = dynamic_cast<llama_kv_cache_dsv4_context *>(mctx_i);
++    if (parent == nullptr) {
++        static std::atomic<long long> non_dsv4 {0};
++        const long long c = non_dsv4.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (log_env_enabled() && (c == 1 || (c % 256) == 0)) {
++            LLAMA_LOG_INFO("%s: WRENPIPE gate reason=%s count=%lld detail=\"non-DSV4 memory context\"\n",
++                    __func__, kGateNames[G_MEM_TYPE], c);
++        }
++        return 0;
++    }
++    auto * st = get_state(this);
++    return st->run(parent, cfg, n_pipelined);
++}
++
++void llama_prefill_pipeline_release(llama_context * ctx) {
++    std::unique_ptr<llama_prefill_pipeline_state> doomed;
++    {
++        std::lock_guard<std::mutex> lk(g_states_mutex);
++        auto it = g_states.find(ctx);
++        if (it != g_states.end()) {
++            doomed = std::move(it->second);
++            g_states.erase(it);
++        }
++    }
++    // destructor synchronizes and frees slot schedulers/events
++    doomed.reset();
++}
+diff --git a/src/llama-prefill-pipeline.cpp b/src/llama-prefill-pipeline.cpp
+new file mode 100644
+index 0000000..fafa422
+--- /dev/null
++++ b/src/llama-prefill-pipeline.cpp
+@@ -0,0 +1,426 @@
++#include "llama-prefill-pipeline.h"
++
++#include <algorithm>
++#include <chrono>
++#include <condition_variable>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <mutex>
++#include <set>
++#include <thread>
++#include <utility>
++#include <vector>
++
++namespace wren_pipe {
++
++
++bool plan_stages(const std::vector<SplitDesc> & splits, int n_backends, int cpu_backend_id,
++                 std::vector<StageSpan> & out, std::string & err) {
++    out.clear();
++    if (n_backends <= 0 || n_backends > 32) {
++        err = "invalid backend count";
++        return false;
++    }
++    if (splits.empty()) {
++        err = "no splits";
++        return false;
++    }
++    const uint32_t valid_mask = (n_backends == 32) ? 0xffffffffu : ((1u << n_backends) - 1u);
++    int cur_primary = -1;
++    int last_stage_max_layer = -1;
++    int last_layer_seen = -1;
++    uint32_t leading_mask = 0;
++
++    for (size_t sid = 0; sid < splits.size(); ++sid) {
++        const SplitDesc & sp = splits[sid];
++        if (sp.backend_id < 0 || sp.backend_id >= n_backends) {
++            err = "split backend id out of range";
++            return false;
++        }
++        if (sp.layer_min >= 0 && sp.layer_max >= sp.layer_min) {
++            last_layer_seen = std::max(last_layer_seen, sp.layer_max);
++        }
++
++        if (sp.is_cpu || sp.is_aux) {
++            if (out.empty()) {
++                // Leading CPU prologue (or aux write) belongs to stage 0.
++                leading_mask |= (1u << sp.backend_id);
++                continue;
++            }
++            StageSpan & st = out.back();
++            st.split_end = (int) sid + 1;
++            st.used_backend_mask |= (1u << sp.backend_id);
++            if (sp.layer_min >= 0) {
++                st.first_layer = st.first_layer < 0 ? sp.layer_min : std::min(st.first_layer, sp.layer_min);
++                st.last_layer  = std::max(st.last_layer, sp.layer_max);
++            }
++            continue;
++        }
++
++        if (sp.backend_id == cur_primary && !out.empty()) {
++            StageSpan & st = out.back();
++            st.split_end = (int) sid + 1;
++            st.used_backend_mask |= (1u << sp.backend_id);
++            if (sp.layer_min >= 0) {
++                st.first_layer = st.first_layer < 0 ? sp.layer_min : std::min(st.first_layer, sp.layer_min);
++                st.last_layer  = std::max(st.last_layer, sp.layer_max);
++                last_stage_max_layer = std::max(last_stage_max_layer, sp.layer_max);
++            }
++            continue;
++        }
++
++        // start a new primary GPU stage
++        if (!sp.owner_ok) {
++            err = "layer split scheduled on a non-owner device";
++            return false;
++        }
++        if (sp.backend_id == cpu_backend_id) {
++            err = "CPU split not marked as CPU";
++            return false;
++        }
++        if (cur_primary >= 0) {
++            if (sp.backend_id <= cur_primary) {
++                err = "non-monotonic primary GPU stage order";
++                return false;
++            }
++            if (sp.layer_min >= 0 && last_stage_max_layer >= 0 && sp.layer_min < last_stage_max_layer) {
++                err = "overlapping layer ranges across stages";
++                return false;
++            }
++        }
++        if (out.size() >= 8) {
++            err = "too many stages";
++            return false;
++        }
++        StageSpan st;
++        st.split_begin        = out.empty() ? 0 : (int) sid;
++        st.split_end          = (int) sid + 1;
++        st.primary_backend_id = sp.backend_id;
++        st.used_backend_mask  = (1u << sp.backend_id) | leading_mask;
++        leading_mask = 0;
++        st.first_layer        = sp.layer_min;
++        st.last_layer         = sp.layer_max;
++        out.push_back(st);
++        cur_primary = sp.backend_id;
++        last_stage_max_layer = last_layer_seen;
++        if (sp.layer_min >= 0) {
++            last_stage_max_layer = std::max(last_stage_max_layer, sp.layer_max);
++        }
++    }
++
++    if (out.size() < 2) {
++        err = "need at least two GPU stages for overlap";
++        return false;
++    }
++    uint32_t all_used = 0, all_primary = 0;
++    for (const auto & st : out) {
++        all_used |= st.used_backend_mask;
++        all_primary |= (1u << st.primary_backend_id);
++    }
++    if (cpu_backend_id >= 0 && cpu_backend_id < 32) {
++        all_used &= ~(1u << cpu_backend_id);
++    }
++    if ((all_used & valid_mask & ~all_primary) != 0) {
++        err = "auxiliary GPU split on a backend without a primary stage";
++        return false;
++    }
++    return true;
++}
++
++Config Config::from_env(std::string * reason) {
++    Config cfg;
++    const char * en = getenv("WREN_PREFILL_PIPE");
++    if (en == nullptr || *en == '\0' || strcmp(en, "0") == 0) {
++        cfg.enabled = false;
++        return cfg;
++    }
++    if (strcmp(en, "1") != 0 && strcmp(en, "on") != 0 && strcmp(en, "true") != 0) {
++        if (reason) *reason = std::string("invalid WREN_PREFILL_PIPE='") + en + "'";
++        cfg.enabled = false;
++        return cfg;
++    }
++    cfg.enabled = true;
++    cfg.slots = 4;
++    if (const char * s = getenv("WREN_PREFILL_PIPE_SLOTS")) {
++        char * end = nullptr;
++        long v = strtol(s, &end, 10);
++        if (end == s || *end != '\0' || v < 2 || v > 4) {
++            if (reason) *reason = std::string("invalid WREN_PREFILL_PIPE_SLOTS='") + s + "' (expected 2..4)";
++            cfg.enabled = false;
++            return cfg;
++        }
++        cfg.slots = (int) v;
++    }
++    return cfg;
++}
++
++struct Runner::Impl {
++    using Task = std::pair<int, int>; // job, slot
++
++    int      n_slots  = 0;
++    int      n_stages = 0;
++    Hooks *  hooks    = nullptr;
++
++    std::mutex              m;
++    std::condition_variable cv_stage;
++    std::condition_variable cv_done;
++
++    std::vector<std::deque<Task>> queues;
++    std::deque<Task>              completed;
++    std::set<int>                 free_slots;
++
++    std::atomic<bool> cancel{false};
++    bool              stop = false;
++
++    int  next_job        = 0;
++    int  in_flight       = 0;
++    int  n_completed     = 0;
++    int  first_failed_job   = -1;
++    int  first_failed_stage = -1;
++    int  error_code      = 0;
++    bool aborted         = false;
++    bool cancelled       = false;
++    bool failure         = false;
++
++    std::vector<std::thread> workers;
++
++    void record_failure(int job, int stage, int code) {
++        // caller holds m
++        if (!failure) {
++            failure           = true;
++            first_failed_job  = job;
++            first_failed_stage = stage;
++            error_code        = code;
++            aborted           = (code == 1); // GGML_STATUS_ABORTED
++            cancelled         = true;
++            cancel.store(true, std::memory_order_release);
++        } else if (job < first_failed_job) {
++            first_failed_job  = job;
++            first_failed_stage = stage;
++            error_code        = code;
++        }
++        cv_done.notify_all();
++    }
++
++    void worker_loop(int stage) {
++        for (;;) {
++            Task task{-1, -1};
++            {
++                std::unique_lock<std::mutex> lk(m);
++                cv_stage.wait(lk, [&]() {
++                    return stop || cancel.load(std::memory_order_acquire) || !queues[stage].empty();
++                });
++                if (stop || cancel.load(std::memory_order_acquire)) {
++                    return;
++                }
++                task = queues[stage].front();
++                queues[stage].pop_front();
++            }
++            int rc = 0;
++            if (!cancel.load(std::memory_order_acquire)) {
++                rc = hooks->execute_stage(task.first, task.second, stage, cancel);
++            } else {
++                rc = 2;
++            }
++            std::unique_lock<std::mutex> lk(m);
++            if (rc == 0 && !cancel.load(std::memory_order_acquire)) {
++                if (stage + 1 < n_stages) {
++                    queues[stage + 1].push_back(task);
++                    cv_stage.notify_all();
++                } else {
++                    completed.push_back(task);
++                    cv_done.notify_all();
++                }
++            } else {
++                if (!failure) {
++                    record_failure(task.first, stage, rc != 0 ? rc : -1);
++                }
++                // If a failure is already recorded, a worker returning
++                // ABORTED because it observed the shared cancel flag must not
++                // overwrite the root failure.
++            }
++        }
++    }
++
++    void join_workers() {
++        {
++            std::lock_guard<std::mutex> lk(m);
++            stop = true;
++            for (auto & q : queues) q.clear();
++        }
++        cv_stage.notify_all();
++        for (auto & t : workers) {
++            if (t.joinable()) t.join();
++        }
++        workers.clear();
++    }
++};
++
++Runner::Runner(int n_slots, int n_stages, Hooks * hooks) : impl(new Impl()) {
++    impl->n_slots  = std::max(1, n_slots);
++    impl->n_stages = std::max(1, n_stages);
++    impl->hooks    = hooks;
++    impl->queues.resize((size_t) impl->n_stages);
++    for (int s = 0; s < impl->n_slots; ++s) impl->free_slots.insert(s);
++}
++
++Runner::~Runner() {
++    if (impl) {
++        impl->join_workers();
++        delete impl;
++    }
++}
++
++RunResult Runner::run(int n_jobs) {
++    RunResult res;
++    res.n_jobs = n_jobs;
++    if (n_jobs <= 0) {
++        return res;
++    }
++
++    // reset per-run state (the engine creates a fresh runner per decode call)
++    impl->cancel.store(false);
++    impl->stop = false;
++
++    for (int s = 0; s < impl->n_stages; ++s) {
++        impl->workers.emplace_back([this, s]() { impl->worker_loop(s); });
++    }
++
++    auto fail_prepare = [&](int job, const std::string & err) {
++        (void) err;
++        std::lock_guard<std::mutex> lk(impl->m);
++        if (!impl->failure) {
++            impl->failure           = true;
++            impl->first_failed_job  = job;
++            impl->first_failed_stage = -1;
++            impl->error_code        = impl->hooks->prepare_failed_code();
++            impl->cancelled         = true;
++            impl->cancel.store(true, std::memory_order_release);
++        }
++    };
++
++    for (;;) {
++        // 1. Process completed jobs in FIFO job order on the driver thread.
++        for (;;) {
++            Impl::Task task{-1, -1};
++            {
++                std::lock_guard<std::mutex> lk(impl->m);
++                if (impl->completed.empty() || impl->failure) break;
++                task = impl->completed.front();
++                impl->completed.pop_front();
++            }
++            impl->hooks->complete_job(task.first, task.second);
++            {
++                std::lock_guard<std::mutex> lk(impl->m);
++                impl->n_completed++;
++                impl->in_flight--;
++                impl->free_slots.insert(task.second);
++            }
++        }
++
++        {
++            std::lock_guard<std::mutex> lk(impl->m);
++            if (!impl->failure && impl->n_completed == n_jobs) break;
++        }
++
++        if (impl->hooks->abort_requested()) {
++            std::lock_guard<std::mutex> lk(impl->m);
++            if (!impl->failure) {
++                impl->failure           = true;
++                impl->aborted           = true;
++                impl->cancelled         = true;
++                impl->error_code        = 1; // GGML_STATUS_ABORTED
++                impl->first_failed_job  = impl->next_job < n_jobs ? impl->next_job : -1;
++                impl->first_failed_stage = -1;
++                impl->cancel.store(true, std::memory_order_release);
++            }
++        }
++
++        if (impl->failure) break;
++
++        // 2. Prepare as many next jobs as there are free slots.
++        bool prepared_any = false;
++        for (;;) {
++            int slot = -1;
++            {
++                std::lock_guard<std::mutex> lk(impl->m);
++                if (impl->failure || impl->cancel.load() || impl->next_job >= n_jobs || impl->free_slots.empty()) {
++                    break;
++                }
++                slot = *impl->free_slots.begin();
++                impl->free_slots.erase(impl->free_slots.begin());
++                impl->next_job++;
++            }
++            const int job = impl->next_job - 1;
++            std::string err;
++            bool ok = impl->hooks->prepare_job(job, slot, err);
++            if (!ok) {
++                fail_prepare(job, err);
++                break;
++            }
++            if (impl->cancel.load()) {
++                // Another stage failed while preparing.  The engine's error
++                // path synchronizes and rolls back all slots; do not enqueue.
++                break;
++            }
++            {
++                std::lock_guard<std::mutex> lk(impl->m);
++                impl->queues[0].push_back({job, slot});
++                impl->in_flight++;
++            }
++            impl->cv_stage.notify_all();
++            prepared_any = true;
++        }
++
++        if (impl->failure) break;
++
++        // 3. Check completion.
++        {
++            std::lock_guard<std::mutex> lk(impl->m);
++            if (impl->failure) break;
++            if (!impl->completed.empty()) continue;
++            if (impl->n_completed == n_jobs) break;
++            if (impl->cancel.load()) break;
++        }
++
++        // 4. Wait for work or abort; poll abort_callback at ~10 ms.
++        {
++            std::unique_lock<std::mutex> lk(impl->m);
++            impl->cv_done.wait_for(lk, std::chrono::milliseconds(10), [&]() {
++                return impl->failure || !impl->completed.empty() || impl->cancel.load() ||
++                       impl->n_completed == n_jobs;
++            });
++        }
++
++        // If nothing was prepared and all slots are busy, the wait above
++        // wakes on the next completion or failure.  (prepared_any is kept only
++        // to make the control flow explicit; no synthetic timeout failure.)
++        (void) prepared_any;
++    }
++
++    impl->join_workers();
++
++    {
++        std::lock_guard<std::mutex> lk(impl->m);
++        res.n_completed       = impl->n_completed;
++        res.first_failed_job  = impl->first_failed_job;
++        res.first_failed_stage = impl->first_failed_stage;
++        res.error_code        = impl->error_code;
++        res.aborted           = impl->aborted;
++        res.cancelled         = impl->cancelled;
++    }
++
++    return res;
++}
++
++const char * Runner::status_name(int code) {
++    switch (code) {
++        case 0: return "OK";
++        case 1: return "ABORTED";
++        case -2: return "ALLOC_FAILED";
++        default: return code != 0 ? "FAILED" : "UNKNOWN";
++    }
++}
++
++} // namespace wren_pipe
+diff --git a/src/llama-prefill-pipeline.h b/src/llama-prefill-pipeline.h
+new file mode 100644
+index 0000000..b8a8bed
+--- /dev/null
++++ b/src/llama-prefill-pipeline.h
+@@ -0,0 +1,107 @@
++#pragma once
++
++// Wren Option B: backend-agnostic pipeline runner for causal prompt microbatches.
++// The real engine (llama-prefill-engine.cpp) and the offline CPU harness both use
++// this state machine.  It owns slot lifetime and per-stage FIFO ordering; the
++// hooks own graph execution and memory semantics.
++
++#include <atomic>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace wren_pipe {
++
++struct Config {
++    bool enabled = false;
++    int  slots   = 4;
++
++    // Reads WREN_PREFILL_PIPE (opt-in, disabled by default) and
++    // WREN_PREFILL_PIPE_SLOTS (2..4, default 4).  Returns false and fills
++    // reason when the environment requests an invalid configuration.
++    static Config from_env(std::string * reason = nullptr);
++};
++
++// One scheduler split, summarized for stage planning.
++struct SplitDesc {
++    int  backend_id   = -1;
++    bool is_cpu       = false;
++    bool is_aux       = false; // auxiliary write (e.g. layer_inp_dev) on another GPU
++    int  layer_min    = -1;
++    int  layer_max    = -1;
++    bool owner_ok     = true;  // false if a primary split's layer is on another device
++};
++
++struct StageSpan {
++    int      split_begin        = 0;
++    int      split_end          = 0;
++    int      primary_backend_id = -1;
++    uint32_t used_backend_mask  = 0;
++    int      first_layer        = -1;
++    int      last_layer         = -1;
++};
++
++// Group ordered scheduler splits into contiguous GPU device stages.  CPU and
++// auxiliary splits stay with the current GPU stage; leading CPU/aux splits join
++// stage 0.  Primary GPU backends must increase monotonically and every backend
++// used by any split must be a primary stage somewhere.  Returns false with an
++// error string on any layout the pipeline cannot order safely.
++bool plan_stages(const std::vector<SplitDesc> & splits, int n_backends, int cpu_backend_id,
++                 std::vector<StageSpan> & out, std::string & err);
++
++struct RunResult {
++    int  n_jobs           = 0;
++    int  n_completed      = 0;
++    int  first_failed_job = -1;
++    int  first_failed_stage = -1;
++    int  error_code       = 0;
++    bool aborted          = false;
++    bool cancelled        = false;
++};
++
++class Hooks {
++public:
++    virtual ~Hooks() = default;
++
++    // Called on the driver (caller) thread, before job enters stage 0.
++    // Must not leave the job committed if it returns false.
++    virtual bool prepare_job(int job, int slot, std::string & err) = 0;
++
++    // Called on the worker of stage `stage`.  Return 0 on success, nonzero on
++    // failure; GGML_STATUS-like codes are passed through.  Must check `cancel`
++    // between splits and stop submitting new work as soon as it is set.
++    virtual int execute_stage(int job, int slot, int stage, const std::atomic<bool> & cancel) = 0;
++
++    // Called on the driver thread in job order after the last stage succeeded.
++    // The hook must synchronize the slot before the driver reuses it.
++    virtual void complete_job(int job, int slot) = 0;
++
++    // Polled on the driver thread while waiting.  true requests cancellation.
++    virtual bool abort_requested() { return false; }
++
++    // Error code to report when prepare_job returns false (GGML status
++    // convention; default -3 / failed).
++    virtual int prepare_failed_code() const { return -3; }
++};
++
++class Runner {
++public:
++    Runner(int n_slots, int n_stages, Hooks * hooks);
++    ~Runner();
++
++    Runner(const Runner &)             = delete;
++    Runner & operator=(const Runner &) = delete;
++
++    // Runs jobs [0, n_jobs).  Stages are FIFO, slots are recycled in lowest-id
++    // order after complete_job.  Never retries a failed or partially committed
++    // job: on failure/cancel it drains all stage workers and returns an error.
++    RunResult run(int n_jobs);
++
++    static const char * status_name(int code);
++
++private:
++    struct Impl;
++    Impl * impl;
++};
++
++} // namespace wren_pipe

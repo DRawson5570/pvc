@@ -3,13 +3,13 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 usage() {
-    echo "Usage: $0 {pvc|turbo|both} NEW_SOURCE_DIRECTORY" >&2
+    echo "Usage: $0 {pvc|turbo|both|pipeline} NEW_SOURCE_DIRECTORY" >&2
     exit 2
 }
 [[ $# == 2 ]] || usage
 mode=$1
 dest=$2
-case "$mode" in pvc|turbo|both) ;; *) usage ;; esac
+case "$mode" in pvc|turbo|both|pipeline) ;; *) usage ;; esac
 [[ -n "$dest" && ! -e "$dest" && ! -L "$dest" ]] || usage
 pin=$(cat "$root/llama.cpp")
 [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
@@ -31,6 +31,9 @@ if [[ "$mode" != turbo ]]; then
 fi
 if [[ "$mode" != pvc ]]; then
     apply_patch_file 0004-m40-turbo.patch
+fi
+if [[ "$mode" == pipeline ]]; then
+    apply_patch_file 0005-pipelined-prefill.patch
 fi
 git -C "$work" diff --cached --check
 mv -Tn -- "$work" "$dest"

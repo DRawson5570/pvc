@@ -6,12 +6,15 @@ PVC saves the work [llama.cpp](https://github.com/ggml-org/llama.cpp) does when 
 
 On four 24 GB Tesla M40s, a development build generated the same 1,008-token coding answer at **15.69 tokens/s** with a cold lookup table and **16.21 tokens/s** with a warm one. The corresponding controls ran at 14.13 and 16.07 tokens/s. [Compare the runs and output checks](receipts/deepseek41/README.md).
 
+[Which engine runs my model?](docs/ENGINES.md) explains how the source trees, GPU libraries, drafts and page stores fit together. It includes an installation matrix and a Linux tool for checking the libraries a running server actually loaded.
+
 ## Choose a build
 
 | I want to… | Start here |
 |---|---|
 | Resume Qwen4 or GPT-OSS sessions after a restart | [Main PVC build](#build) · [Restart example](#run-restart-and-recall) · [GPT-OSS 120B results](receipts/gpt-oss-120b/README.md) |
 | Reuse a DeepSeek session or a common chat preamble | [DeepSeek PVC](turbo/deepseek/README.md#build) |
+| Overlap DeepSeek prompt processing across four M40s | [Experimental pipeline, memory budget and recovery](turbo/deepseek/PIPELINE.md) |
 | Accelerate DeepSeek on four M40s | [PVC Turbo, with or without session storage](turbo/deepseek/README.md#four-m40-launch) |
 | Prepare a Qwen4 reference and reuse it across jobs | [Page library and stitching](docs/LIBRARY.md) |
 
