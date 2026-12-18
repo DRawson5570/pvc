@@ -16,7 +16,7 @@ One machine, four 24 GB M40s, two Xeon E5-2690 v2 CPUs, one slot. The lab used t
 | Control before the last changes | Warm | 16.07 | 69.75 s |
 | Turbo | Warm | **16.21** | **69.06 s** |
 
-**The last changes helped most when the lookup table was cold.** The first cold run saved 7.66 seconds on the request. The warm pair differed by 0.69 seconds. The control already included earlier compute and scheduling optimizations. This comparison includes Engram prefetch and a changed routed-expert kernel. It does not isolate their individual contributions.
+**The last changes helped most when the lookup table was cold.** The first cold run saved 7.66 seconds on the request. The warm pair differed by 0.68 seconds using the unrounded request times. The control already included earlier compute and scheduling optimizations. This comparison includes Engram prefetch and a changed routed-expert kernel. It does not isolate their individual contributions.
 
 Cold here means a request to evict the third model shard from the OS file cache before each run. It does not guarantee every byte was evicted. Warm runs reused the same workload with those pages available. The file cache is separate from the saved conversation. The server reports decode rate after the first token. Request time includes prompt processing and generation, excluding server startup. No claim about typical speed, novel prose, long contexts or statistical significance follows from these few runs.
 
